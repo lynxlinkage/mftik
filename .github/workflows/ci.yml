@@ -247,9 +247,9 @@ jobs:
           path: report.json
           if-no-files-found: warn
 
-  # E04-D076: pack one strategy into a local registry:2, check it with the
+  # E04-D076, E09-03: pack one worker of each kind into a local registry:2, check it with the
   # pinned mftiko artifact package, and run the unpacked rootfs. The checkout
-  # is dd73a2d421ca. This job does not push anywhere but 127.0.0.1.
+  # is MFTIKO_COMMIT in pack_e2e.py. This job does not push anywhere but 127.0.0.1.
   pack:
     name: pack
     runs-on: ubuntu-latest

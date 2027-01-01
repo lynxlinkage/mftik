@@ -627,3 +627,13 @@ E09-02 新增 `crates/mftik-md` 與 `examples/rust/mexc_md`。C4 狀態機、fra
 MEXC 的行為（2027-01-01 對真的交易所查證）寫在 `examples/rust/mexc_md/README.md`。SYM 沒有 MEXC 商品，所以在正式環境每個 feed 都會是 `REJECTED`（`not listed`）。
 
 測試分三層：`core`、`tape`、`wire` 的單元測試不做 IO；`crates/mftik-md/tests/worker.rs` 起真的子行程與帶 JWT 的 nats-server，交易所是測試開的 TCP 連線，涵蓋 NATS 重啟、交易所斷線、source 阻塞時 Beat 照送、source panic、SIGTERM、shim 消失與不合法的 Init；整份契約由 `mftiko-conformance -plane md` 檢查。
+
+## 決定（2027-01-01，E09-D031–E09-D033）
+
+E09-03 讓 `mftik.pack` 也能打包 MD 與 TD worker。
+
+- **E09-D031** 旗標是 `-kind strategy|md.conn|td.account`，預設 `strategy`。同樣的輸入，策略映像的 digest 與之前相同。MD、TD 的 manifest 照 mftiko `PackWorkerDir`：`sdk` 留空，`contracts` 是 `worker.v1`、`mdctl.v1`、`md.v1`，或 `worker.v1`、`tdctl.v1`、`td.v1`。映像仍是三層。
+- **E09-D032** `-target` 是 `.py` 檔案（相對於 `-dir` 的路徑）時，entrypoint 直接執行它，給照協議手寫的 worker 用，只限 MD 與 TD。`module:Class` 交給 SDK 的進入點；TD 沒有 library，所以只收檔案。MD 的 `module:Class` 由 E09-05 接上。
+- **E09-D033** MD、TD 的 `contracts` 寫在 `build.py`。`tests/pack/check` 以釘住的 mftiko `artifact.WorkerContracts` 對照，兩邊不同 CI 就會失敗。
+
+`tests/python/pack_e2e.py` 對三種 kind 都打包、以 mftiko 的 `artifact` 拉取與解開；策略照舊用假 shim 跑完 Init、Start、Stop，MD 與 TD 以 manifest 的 entrypoint 與 env 起動，確認直譯器、`app` 與 `site-packages` 都來自 rootfs。
