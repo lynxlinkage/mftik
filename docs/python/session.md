@@ -92,7 +92,7 @@ The registry, the account, the TD instance, and the input digest in these two fi
 
 ## Sources
 
-`sources` declares market-data programs other than the built-in one: MD workers written to PROTOCOL §13, for a venue or an encoding the platform does not have. It needs mftiko v0.9.0 or later, and an MD instance that allows declared sources. There are at most 16 entries, and at least one feed has to use each. An entry is `name`, `repository`, `ref`, and, optionally, `params`.
+`sources` declares market-data programs other than the built-in one: MD workers written to PROTOCOL §13, for a venue or an encoding the platform does not have. `mftik.md` is the library for one ([Market data of your own](md.md)). It needs mftiko v0.9.0 or later, and an MD instance that allows declared sources. There are at most 16 entries, and at least one feed has to use each. An entry is `name`, `repository`, `ref`, and, optionally, `params`.
 
 `name` matches `^[a-z0-9][a-z0-9_-]{0,63}$` and is unique in the spec. `repository` and `ref` follow the same rules as in `strategy`, except that the manifest's `kind` must be `md.conn`.
 

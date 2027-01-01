@@ -5,8 +5,8 @@ Public names are the literal ``__all__`` entries under ``python/mftik`` and the
 public definitions in the handwritten ``.pyi`` files: classes, functions,
 methods, and annotated attributes. A dunder that is defined in a stub counts.
 A single-underscore name counts only when ``__all__`` lists it. Generated
-protobuf stubs in ``common/``, ``md/``, and ``td/`` are not a second catalog
-(E04-D021); the packages themselves are in ``mftik.__all__``.
+protobuf stubs in ``common/``, ``td/``, and ``md/v1.pyi`` are not a second
+catalog (E04-D021); the packages themselves are in ``mftik.__all__``.
 
 A name counts as documented when it appears as a whole word in inline code or
 in a fenced excerpt. Prose does not count.
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import python_docs
 
-_GENERATED = frozenset({"common", "md", "td"})
+_GENERATED = (Path("common"), Path("td"), Path("md/v1.pyi"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -57,7 +57,8 @@ def public_names(root: Path) -> set[str]:
         if not path.is_file() or path.suffix not in {".py", ".pyi"}:
             continue
         relative = path.relative_to(package)
-        if relative.parts[0] in _GENERATED or "__pycache__" in relative.parts:
+        generated = any(relative.is_relative_to(path) for path in _GENERATED)
+        if generated or "__pycache__" in relative.parts:
             continue
         listed = module_all(path)
         if listed is not None:

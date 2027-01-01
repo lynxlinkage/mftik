@@ -52,6 +52,12 @@ mod worker;
 use std::fmt;
 use std::future::Future;
 
+/// The user guide, `docs/rust/md.md`. `cargo test --doc` compiles its Rust
+/// fences, as it does `mftik-rt`'s pages (E08-D008).
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/rust/md.md")]
+mod user_docs {}
+
 pub use mftik_core::book::Level;
 pub use mftik_core::symbol::{Category, Info, UniversalTicker};
 pub use mftik_proto::wire::mftiko::common::v1::Side;

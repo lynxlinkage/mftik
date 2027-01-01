@@ -668,3 +668,13 @@ E09-06 新增 `examples/python/md_conform`，CI 以 `mftiko-conformance -plane m
 
 - **E09-D061** 每個 Python 版本（3.11、3.12、3.13）跑兩次，各 19 項：一次在裝了 wheel 的 venv，一次在 `mftik.pack -kind md.conn` 打包、以釘住的 mftiko `artifact` 解開的 rootfs。MD 的檢查工具收 `-env`，所以 rootfs 直接用 manifest 的環境變數，不像策略那次要補 `.pth`。沿用現有的兩個 job，不另開。
 - **E09-D062** `connect` 用 `asyncio.TaskGroup` 是預期的寫法（訂閱、讀取、主動斷線各一個 task），所以 `ExceptionGroup` 的錯誤文字取裡面第一個例外；traceback 仍印完整的。
+
+## 決定（2027-01-01，E09-D071–E09-D073）
+
+E09-07 新增 `docs/python/md.md` 與 `docs/rust/md.md`。
+
+- **E09-D071** `scripts/check-python-doc-api` 也檢查 `mftik.md`；只有產生的 `md/v1.pyi` 不算公開名稱。
+- **E09-D072** `docs/rust/md.md` 由 `mftik-md` 的 doctest 編譯，不放進 `mftik-rt`：`mftik-rt` 不依賴 `mftik-md`。
+- **E09-D073** TD 只有一小節：沒有 library，打包用 `-kind td.account`，照 PROTOCOL §14 手寫，用 `mftiko-conformance -plane td` 檢查。
+
+`examples/python/md_conform/session.yaml` 讓 `md_watch` 收合成行情，平台上不需要真的交易所就能把整條路走一次。裡面的 image 還沒推，`ref` 先寫 `v2.2.0`。
