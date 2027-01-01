@@ -645,3 +645,19 @@ E09-04 新增 `examples/rust/md_conform`（合成行情源）與 CI 的 `mftiko-
 - **E09-D041** 合成行情是同一個行程裡的隨機漫步，不開 socket：連線的建立、重撥與退避已由 `crates/mftik-md/tests/worker.rs` 以真的 TCP 測過，這裡只測契約。同一個 seed 得到同一段行情。
 - **E09-D042** 它每 50 筆更新故意漏一筆，讓 CI 走過 `lose_book` 與同一條連線內的 `reset_book`。
 - **E09-D043** CI 要求 19 項全過，skip 也算失敗（`scripts/check-conformance-report`）：`mftiko-conformance` 有 skip 時 exit code 仍是 0，少給 `-disrupt` 就會漏掉 `reconnect` 而沒有人發現。
+
+## 決定（2027-01-01，E09-D051–E09-D057）
+
+E09-05 新增 Python 介面 `mftik.md` 與進入點 `python -m mftik.md.run module:Class`。
+
+- **E09-D051** asyncio 迴圈在 Python 主執行緒（signal handler 才能用），C4 在自己的執行緒，NATS、SYM、`md.view` 在 `mftik-io`。這兩條執行緒都不碰 GIL：要問 source 的事放進佇列，寫一個 byte 到迴圈監看的 socket。所以解碼占住 GIL 時 Beat 與 `md.view` 照常，結束最多等 0.5 秒 flush。
+- **E09-D052** `mftik.md` 原本是 native 模組掛的 proto 套件，現在是真的 Python 套件；`mftik.md.v1` 不變。`import mftik` 不會載入 asyncio。
+- **E09-D053** source 是 class，不是實例：worker 在 Init 之後以 `Class(init)` 建一次。Hello 與 Beat 在 import 之前就送出，import 或建構的例外是 Init 失敗，trader 看得到原因。
+- **E09-D054** `accept` 拋 `mftik.md.Refused` 是拒絕，原因就是它的文字；其他例外也是 `REJECTED`，但寫成 `型別: 文字` 並印 traceback。回傳值必須是 `None`，避免 `return False` 被當成接受。
+- **E09-D055** `connect` 拋任何例外（包含 `SystemExit`）都是斷線重撥，不結束 worker；同樣的錯誤連續發生只印一次 traceback。Rust 的 source panic 仍然結束 worker（`CRASHED`）。
+- **E09-D056** 事件用 `Link` 的關鍵字參數發送，一種事件一個方法，欄位名稱同 proto。數字是 NaN 或無限大就拋 `ValueError`；沒有的欄位不給，不會變成 0。訂單簿的錯誤是 `BookError` 的子類別 `NotServed`、`NotSynced`、`Crossed`、`NoTick`。
+- **E09-D057** `mftik-md` 的 `open` 與 `accept` 改在 tokio 的 blocking thread 上呼叫，不占 `mftik-io`；`Link` 可以 clone，給同一條連線的其他 task 用。`mftik.pack -kind md.conn` 的 `module:Class` 接到 `mftik.md.run`。
+
+測試：`crates/mftik-md/tests/worker.rs` 設 `MFTIK_PYTHON` 時改用 Python 寫的同一個 source（`md_scripted.py`）跑同一組程序測試，另有兩項只測 Python：關鍵字對應到每個欄位與該拋的例外；source 拋例外、占住 GIL 時的行為。
+
+單執行緒速度（2027-01-01，雲端容器 amd64、CPython 3.11，每次呼叫的時間）：`trade` 1.1 µs，`best_quote` 2.2 µs，`apply_book` 兩邊各 5 檔 3.7 µs、各 50 檔 17 µs；`json.loads` 一則成交再發送共 6.7 µs，約每秒 15 萬則。

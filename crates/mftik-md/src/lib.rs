@@ -70,7 +70,8 @@ pub trait Source: Send + Sync + 'static {
     /// instrument. Asked once, when the feed comes onto the list or its
     /// `exch_ticker` changes. An error is final for the sessions that asked:
     /// it is for "this venue has no such topic", never for "not connected
-    /// yet". It must not block.
+    /// yet". It is not called on the thread that serves NATS, but the next
+    /// feed waits for the answer.
     fn accept(&self, feed: &Feed) -> Result<(), String>;
 
     /// One connection to the venue: dial, call [`Link::up`], serve

@@ -50,7 +50,7 @@ _WORKER_CONTRACTS = {
 KINDS = (STRATEGY, *_WORKER_CONTRACTS)
 
 # The module that runs a ``module:Class`` target. A kind that is not here takes a script only.
-_RUNNERS = {STRATEGY: "mftik.run"}
+_RUNNERS = {STRATEGY: "mftik.run", MD_CONN: "mftik.md.run"}
 
 _RESERVED = ("PYTHONPATH", "MFTIK_RELEASE", "PYTHONDONTWRITEBYTECODE")
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")

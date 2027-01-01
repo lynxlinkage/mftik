@@ -3,6 +3,9 @@
 //! What the core decides without IO is in `src/core_tests.rs`; the whole
 //! contract is `mftiko-conformance -plane md`. This is what those two do not
 //! reach: NATS going away, a source that blocks or panics, each way to end.
+//!
+//! With `MFTIK_PYTHON`, the worker is the same source in Python instead,
+//! `crates/mftik-py/tests/pystrategies/md_scripted.py` (E09-05).
 
 use std::collections::{BTreeMap, HashMap};
 use std::env;
@@ -13,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use mftik_md::event::{Trade, feed_event::Event};
-use mftik_md::{Config, Feed, Init, Level, Link, Source, TOPIC_BOOK};
+use mftik_md::{Config, Feed, Init, Level, Link, Side, Source, TOPIC_BOOK, event};
 use mftik_proto::wire::mftiko::common::v1::{Outcome, Version};
 use mftik_proto::wire::mftiko::md::v1::{FeedEvent, ViewReply, view_reply};
 use mftik_proto::wire::mftiko::mdctl::v1::{
@@ -21,7 +24,9 @@ use mftik_proto::wire::mftiko::mdctl::v1::{
 };
 use mftik_proto::wire::mftiko::sym::v1::{self as sym, SymbolInfo, SymbolStatus, reply, request};
 use mftik_proto::wire::mftiko::worker::v1::{self as worker, Verb, worker_down, worker_up};
-use mftik_testkit::{FUSE, Nats, NatsServer, Shim, TEST_RELEASE, WORKER_ENV, start_nats};
+use mftik_testkit::{
+    FUSE, Nats, NatsServer, Shim, TEST_RELEASE, WORKER_ENV, WorkerSpawn, start_nats,
+};
 use prost::Message;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
@@ -119,6 +124,26 @@ fn worker_entry() {
     if env::var_os(WORKER_ENV).is_some() {
         mftik_md::run(Config::new("scripted", TEST_RELEASE), open);
     }
+}
+
+/// The interpreter of the Python source, when it is the one under test.
+fn python() -> Option<std::ffi::OsString> {
+    env::var_os("MFTIK_PYTHON")
+}
+
+fn spawn(nats_url: &str) -> Shim {
+    let Some(python) = python() else {
+        return Shim::spawn(nats_url);
+    };
+    let sources = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../mftik-py/tests/pystrategies"
+    );
+    let worker = WorkerSpawn::new(python)
+        .args(["-m", "mftik.md.run", "md_scripted:Scripted"])
+        .env("PYTHONPATH", sources)
+        .env("MFTIK_RELEASE", TEST_RELEASE);
+    Shim::spawn_worker(nats_url, worker)
 }
 
 // ---------- this side ----------
@@ -315,7 +340,7 @@ impl Md {
 
     fn greeted(platform: &Platform) -> Md {
         let mut md = Md {
-            shim: Shim::spawn(&platform.nats.url),
+            shim: spawn(&platform.nats.url),
             beats: 0,
             reports: Vec::new(),
             lives: 0,
@@ -632,10 +657,163 @@ fn beat_goes_on_while_the_source_blocks() {
 
 #[test]
 fn a_panic_in_the_source_ends_the_worker_as_crashed() {
+    if python().is_some() {
+        return; // an exception in Python is the next test
+    }
     let platform = Platform::start();
     let (md, mut venue, _listener) = serving(&platform);
     venue.says("panic");
     md.ends(Outcome::Crashed, "the source panicked", true, 20);
+}
+
+/// Python only. Every method of `mftik.md.Link` that publishes, field by field,
+/// and then the calls that must raise, which the source checks itself.
+#[test]
+fn python_keywords_end_up_in_their_fields() {
+    if python().is_none() {
+        return;
+    }
+    let platform = Platform::start();
+    let (_md, mut venue, _listener) = serving(&platform);
+    venue.says(&format!("events {TRADE}"));
+    let at = |exch_ts_ns| Some(event::Meta { exch_ts_ns });
+    let want = [
+        Event::AggTrade(event::AggTrade {
+            meta: at(4),
+            trade_id: "a".into(),
+            price: 1.5,
+            qty: 2.5,
+            side: Side::Sell.into(),
+            first_trade_id: "b".into(),
+            last_trade_id: "c".into(),
+            match_count: 3,
+        }),
+        Event::BestQuote(event::BestQuote {
+            meta: at(5),
+            bid: 1.5,
+            bid_qty: 2.5,
+            ask: 3.5,
+            ask_qty: 4.5,
+        }),
+        Event::Kline(event::Kline {
+            meta: at(8),
+            interval: "1m".into(),
+            open_time_ns: 1,
+            open: 2.5,
+            high: 3.5,
+            low: 4.5,
+            close: 5.5,
+            volume: 6.5,
+            quote_volume: Some(7.5),
+            closed: true,
+        }),
+        Event::Ticker(event::Ticker {
+            meta: at(8),
+            last: Some(1.5),
+            open_24h: Some(2.5),
+            high_24h: Some(3.5),
+            low_24h: Some(4.5),
+            volume_24h: Some(5.5),
+            quote_volume_24h: Some(6.5),
+            change_pct_24h: Some(7.5),
+        }),
+        // 0 is a value, and what is left out is not 0.
+        Event::Ticker(event::Ticker {
+            meta: at(0),
+            last: Some(0.0),
+            ..event::Ticker::default()
+        }),
+        Event::Liquidation(event::Liquidation {
+            meta: at(3),
+            side: Side::Buy.into(),
+            price: 1.5,
+            qty: 2.5,
+        }),
+        Event::FundingRate(event::FundingRate {
+            meta: at(4),
+            rate: 1.5,
+            next_funding_ns: 2,
+            interval_s: Some(3),
+        }),
+        Event::OpenInterest(event::OpenInterest {
+            meta: at(3),
+            open_interest: 1.5,
+            open_interest_value: Some(2.5),
+        }),
+        Event::Greeks(event::Greeks {
+            meta: at(11),
+            delta: Some(1.5),
+            gamma: Some(2.5),
+            vega: Some(3.5),
+            theta: Some(4.5),
+            rho: Some(5.5),
+            mark_iv: Some(6.5),
+            bid_iv: Some(7.5),
+            ask_iv: Some(8.5),
+            mark_price: Some(9.5),
+            underlying_price: Some(10.5),
+        }),
+        Event::MarkPrice(event::MarkPrice {
+            meta: at(3),
+            mark_price: 1.5,
+            index_price: Some(2.5),
+        }),
+    ];
+    for want in want {
+        assert_eq!(platform.published().event.event, Some(want));
+    }
+
+    venue.says(&format!("errors {TRADE} {BOOK}"));
+    let mut books = 0;
+    loop {
+        let got = platform.published();
+        if got.feed == TRADE {
+            assert_eq!((got.epoch, trade_id(&got)), (42, "checked"));
+            break;
+        }
+        books += 1;
+    }
+    assert_eq!(books, 3, "one reset and two updates");
+}
+
+/// Python only. An exception ends the connection and not the worker, and
+/// `sys.exit()` is no different. A decode that keeps the GIL holds up neither
+/// Beat, nor an answer to `md.view`, nor the end.
+#[test]
+fn a_python_source_that_raises_dials_again() {
+    if python().is_none() {
+        return;
+    }
+    let platform = Platform::start();
+    let (mut md, mut venue, listener) = serving(&platform);
+    venue.says(&format!("trade {TRADE} a"));
+    platform.published();
+    venue.says("burn 3000");
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(200));
+    while start.elapsed() < Duration::from_millis(2500) {
+        let asked = Instant::now();
+        assert!(platform.view(TRADE).is_some());
+        let took = asked.elapsed();
+        assert!(took < Duration::from_millis(100), "md.view took {took:?}");
+    }
+    for (epoch, word) in [(43, "panic"), (44, "exit")] {
+        venue.says(word);
+        venue = Venue::accept(&listener);
+        md.until(word, |r| r.conn_epoch == epoch);
+        venue.hears(&format!("sub {BOOK}"));
+        venue.hears(&format!("sub {TRADE}"));
+    }
+    venue.says("hold");
+    std::thread::sleep(Duration::from_millis(200));
+    let start = Instant::now();
+    md.shim.send(worker_down::Msg::Stop(worker::Stop {
+        reason: "stop".into(),
+        grace_ms: 5000,
+    }));
+    md.ends(Outcome::Done, "stop", true, 0);
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(2), "the end took {took:?}");
 }
 
 #[test]
@@ -673,6 +851,11 @@ fn an_init_it_cannot_use_says_why_and_exits_10() {
         ("127.0.0.1:1", false, "init: nats is required"),
         ("", true, "params: no venue"),
     ] {
+        let why = match python() {
+            Some(_) if nats => format!("ValueError: {why}"),
+            _ => why.to_owned(),
+        };
+        let why = why.as_str();
         let mut md = Md::greeted(&platform);
         md.init(&platform, params, nats);
         md.done(Verb::Init, Some(why));
