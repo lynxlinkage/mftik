@@ -14,9 +14,11 @@ Decisions for this repo are in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 | `mftik-core` | `crates/mftik-core` | Pure Rust algorithms. No IO. |
 | `mftik-py` | `crates/mftik-py` | PyO3 bindings. The Python package is `mftik` (`python/mftik`); the native module is `mftik._mftik`. |
 | `mftik-rt` | `crates/mftik-rt` | Session worker runtime: fd 3, C4, the dispatcher, NATS, and timers. `Strategy` and `Context`. |
+| `mftik-md` | `crates/mftik-md` | MD worker library (PROTOCOL §13): `Source`, `Link`, and `run`. The counterpart of Go `sdk/md`. |
 | `mftik-testkit` | `crates/mftik-testkit` | Dev-only nats-server and fake-shim harness (`publish = false`). |
 | `mftik-conform` | `examples/conform` | The Rust standard conformance strategy (PROTOCOL §9.8), the `conform` binary. |
 | `mftik-md-watch` | `examples/rust/md_watch` | The Rust md_watch example: one instrument's trades and book, the `md_watch` binary. |
+| `mftik-mexc-md` | `examples/rust/mexc_md` | MEXC spot market data as an MD worker, the `mexc_md` binary. |
 
 The Python API is snake_case and matches the Go SDK's hook and context names. The user guide and API reference are in [`docs/python`](docs/python/README.md). The Rust user guide is in [`docs/rust`](docs/rust/README.md). Its snippets are compiled by `cargo test --doc -p mftik-rt` (E08-D008).
 

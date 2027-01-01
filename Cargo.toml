@@ -6,8 +6,10 @@ members = [
     "crates/mftik-py",
     "crates/mftik-rt",
     "crates/mftik-testkit",
+    "crates/mftik-md",
     "examples/conform",
     "examples/rust/md_watch",
+    "examples/rust/mexc_md",
 ]
 
 [workspace.package]
