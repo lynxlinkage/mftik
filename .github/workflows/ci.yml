@@ -278,12 +278,23 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/examples/python
         run: mftiko-conformance -json report.json -- /tmp/mftik-conform/bin/python -m mftik.run conform:Conform
+      # E09-06: the same checks as mftiko-conformance-md, on the Python source.
+      - name: Run mftiko-conformance -plane md
+        run: |
+          mftiko-conformance -plane md -json report-md.json \
+            -feeds trade.BinanceUM_Perp_BTCUSDT,orderbook_delta.BinanceUM_Perp_BTCUSDT,bestquote.BinanceUM_Perp_BTCUSDT,orderbook_delta.Okx_Spot_ETHUSDT \
+            -disrupt 'kill -USR1 $WORKER_PID' \
+            -env "PYTHONPATH=$GITHUB_WORKSPACE/examples/python/md_conform" \
+            -- /tmp/mftik-conform/bin/python -m mftik.md.run md_conform:MdConform
+          python3 scripts/check-conformance-report report-md.json 19
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mftiko-conformance-python-${{ matrix.python }}
-          path: report.json
+          path: |
+            report.json
+            report-md.json
           if-no-files-found: warn
 
   # E04-D076, E09-03: pack one worker of each kind into a local registry:2, check it with the
@@ -354,7 +365,8 @@ jobs:
 
   # E05-D021–E05-D025: pack examples/python/conform once per interpreter, unpack
   # with the pinned mftiko artifact client, and run mftiko-conformance in that
-  # rootfs. The pack job is unchanged. The wheel is python-conform-wheel's
+  # rootfs. Then the same with examples/python/md_conform as an md.conn worker
+  # (E09-06). The pack job is unchanged. The wheel is python-conform-wheel's
   # mftik-abi3-wheel artifact; this job does not build one.
   conformance-rootfs:
     name: conformance-rootfs (${{ matrix.python }})
@@ -386,13 +398,16 @@ jobs:
           MFTIK_WHEEL_DIR: dist
           MFTIK_CONFORMANCE: ${{ runner.temp }}/conformance-bin/mftiko-conformance
           MFTIK_REPORT: ${{ github.workspace }}/report-rootfs.json
+          MFTIK_REPORT_MD: ${{ github.workspace }}/report-rootfs-md.json
         run: python3 tests/python/conformance_rootfs.py
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mftiko-conformance-rootfs-${{ matrix.python }}
-          path: report-rootfs.json
+          path: |
+            report-rootfs.json
+            report-rootfs-md.json
           if-no-files-found: warn
 
   # E08-D001, E08-D002, E08-D005 (#479): examples/conform packed with the
