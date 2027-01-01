@@ -615,3 +615,15 @@ E09-01 把 pin 從 `868982d` 改到 mftiko v0.12.0（`07d7d19`，PROTOCOL v1.107
 - proto 多了 `session.v1.SourceDecl`、`FeedDecl.source`、`mdctl.v1.InitPayload` 的 16–19、`tdctl.v1.InitPayload.params`、`state.v1.Account.worker`，以及契約 S 的 `sym/v1/service.proto`。契約 S 是給平台外的服務，策略仍走 NATS `sym`，這裡只是跟著整包複製。
 - 宣告的 MD worker 的 subject 多一段 `source_id`。SDK 直接用 binding 給的 subject，`md.view` 只換前綴，所以不用改。
 - `docs/python/session.md` 補 `sources`、`feeds[].source`，以及先前漏掉的 `event_log`；兩份 `pack.md` 更新 CLI 的登入方式。
+
+## 決定（2027-01-01，E09-D021–E09-D023）
+
+E09-02 新增 `crates/mftik-md` 與 `examples/rust/mexc_md`。C4 狀態機、frame、Beat、timers 沿用 `mftik-core` 與 `mftik-rt`，兩者沒有改。
+
+- **E09-D021** tape 的位元組上限是整個 worker 共用，預設 256 MiB，同 Go `sdk/md`；事件的 slot 與 header 都算在內。超過時先丟所有 tape 裡最舊的事件，不分 feed。時間窗（10 分鐘）與筆數（100000）仍是每個 feed 各自的。
+- **E09-D022** 更新後買一不低於賣一的訂單簿不發佈：`apply_book` 回 `Crossed` 並丟掉本地簿，由 source 重新同步。
+- **E09-D023** `mexc_md` 的訂閱被拒時 feed 維持 `PENDING`，每次 ping 重試，不回 `REJECTED`：MEXC 的 `Blocked!` 不說明是不是永久的（PROTOCOL §13.4）。
+
+MEXC 的行為（2027-01-01 對真的交易所查證）寫在 `examples/rust/mexc_md/README.md`。SYM 沒有 MEXC 商品，所以在正式環境每個 feed 都會是 `REJECTED`（`not listed`）。
+
+測試分三層：`core`、`tape`、`wire` 的單元測試不做 IO；`crates/mftik-md/tests/worker.rs` 起真的子行程與帶 JWT 的 nats-server，交易所是測試開的 TCP 連線，涵蓋 NATS 重啟、交易所斷線、source 阻塞時 Beat 照送、source panic、SIGTERM、shim 消失與不合法的 Init；整份契約由 `mftiko-conformance -plane md` 檢查。

@@ -1,0 +1,24 @@
+[package]
+name = "mftik-mexc-md"
+description = "MEXC spot market data as an MD worker (mftiko PROTOCOL §13)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "mexc_md"
+path = "src/main.rs"
+
+[dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
+mftik-md = { path = "../../../crates/mftik-md" }
+prost = "0.14.4"
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+webpki-roots = "1"
