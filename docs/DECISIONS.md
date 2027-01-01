@@ -637,3 +637,11 @@ E09-03 讓 `mftik.pack` 也能打包 MD 與 TD worker。
 - **E09-D033** MD、TD 的 `contracts` 寫在 `build.py`。`tests/pack/check` 以釘住的 mftiko `artifact.WorkerContracts` 對照，兩邊不同 CI 就會失敗。
 
 `tests/python/pack_e2e.py` 對三種 kind 都打包、以 mftiko 的 `artifact` 拉取與解開；策略照舊用假 shim 跑完 Init、Start、Stop，MD 與 TD 以 manifest 的 entrypoint 與 env 起動，確認直譯器、`app` 與 `site-packages` 都來自 rootfs。
+
+## 決定（2027-01-01，E09-D041–E09-D043）
+
+E09-04 新增 `examples/rust/md_conform`（合成行情源）與 CI 的 `mftiko-conformance-md`。
+
+- **E09-D041** 合成行情是同一個行程裡的隨機漫步，不開 socket：連線的建立、重撥與退避已由 `crates/mftik-md/tests/worker.rs` 以真的 TCP 測過，這裡只測契約。同一個 seed 得到同一段行情。
+- **E09-D042** 它每 50 筆更新故意漏一筆，讓 CI 走過 `lose_book` 與同一條連線內的 `reset_book`。
+- **E09-D043** CI 要求 19 項全過，skip 也算失敗（`scripts/check-conformance-report`）：`mftiko-conformance` 有 skip 時 exit code 仍是 0，少給 `-disrupt` 就會漏掉 `reconnect` 而沒有人發現。
