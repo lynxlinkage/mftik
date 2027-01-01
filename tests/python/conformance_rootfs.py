@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run mftiko-conformance on a packed strategy rootfs (E05-02, E05-D021–D025).
+"""Run mftiko-conformance on packed rootfs: a strategy's, then an MD worker's.
 
 Packs ``examples/python`` (``conform:Conform``) with the wheel in
 ``MFTIK_PACK_WHEEL`` or the single ``mftik-*.whl`` under ``MFTIK_WHEEL_DIR``
@@ -13,6 +13,11 @@ The pinned harness replaces the worker environment and does not apply the
 manifest ``PYTHONPATH`` (same limit as E05-01). After unpack, a
 ``mftik-conform.pth`` in the rootfs interpreter's site-packages adds the
 manifest's ``PYTHONPATH`` entries. That file is not part of the image.
+(E05-02, E05-D021–D025.)
+
+Then the same with ``examples/python/md_conform`` packed as ``md.conn`` (E09-06).
+The MD plane of the harness takes the manifest's environment with ``-env``, so
+that rootfs runs as it is. Its report is ``MFTIK_REPORT_MD``.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+CHECK_REPORT = REPO / "scripts" / "check-conformance-report"
 # E04-D076. tests/python/pack_e2e.py uses this same commit.
 MFTIKO_COMMIT = "07d7d19e6a56f6dc871561c1c499bb2388c63d3e"
 MFTIKO_URL = "https://github.com/BullionBear/mftiko.git"
@@ -48,6 +54,15 @@ CHECK_IDS = (
     "recon",
     "ctx",
 )
+MD_CONTRACTS = ["worker.v1", "mdctl.v1", "md.v1"]
+MD_ENTRYPOINT = ["python/bin/python3", "-m", "mftik.md.run", "md_conform:MdConform"]
+MD_CHECKS = 19
+MD_FEEDS = (
+    "trade.BinanceUM_Perp_BTCUSDT",
+    "orderbook_delta.BinanceUM_Perp_BTCUSDT",
+    "bestquote.BinanceUM_Perp_BTCUSDT",
+    "orderbook_delta.Okx_Spot_ETHUSDT",
+)
 HOST_PYTHONS = ("python", "python3", "python3.11", "python3.12", "python3.13")
 
 
@@ -59,6 +74,7 @@ def main() -> None:
     if not tool.is_file() or not os.access(tool, os.X_OK):
         raise SystemExit("MFTIK_CONFORMANCE must be the mftiko-conformance binary")
     report_path = Path(os.environ.get("MFTIK_REPORT", "report-rootfs.json")).resolve()
+    md_report = Path(os.environ.get("MFTIK_REPORT_MD", "report-rootfs-md.json")).resolve()
     wheel = wheel_path()
     work = Path(tempfile.mkdtemp(prefix="mftik-rootfs-conform-"))
     registry = None
@@ -69,13 +85,17 @@ def main() -> None:
         home.mkdir()
         (home / ".docker").mkdir()
         digest = pack(py, python, wheel, port, home)
-        pulled = check_image(work, port, digest)
+        checkout = checkout_mftiko(work)
+        pulled = check_image(checkout, work, port, digest, "strategy")
+        md_digest = pack(py, python, wheel, port, home, md=True)
+        md_pulled = check_image(checkout, work, port, md_digest, "md.conn")
         stop_registry(registry)
         registry = None
         rootfs = require_rootfs(pulled, digest)
         entry = require_manifest_entrypoint(rootfs, pulled.get("entrypoint"))
         add_strategy_path(rootfs, python, manifest_pythonpath(pulled))
         run_conformance(tool, rootfs, entry, report_path, work)
+        run_md_conformance(tool, md_pulled, md_digest, md_report, work)
     except Exception:
         print(f"mftik rootfs conformance kept {work}", file=sys.stderr)
         raise
@@ -183,15 +203,18 @@ def stop_registry(proc: subprocess.Popen[bytes]) -> None:
         proc.kill()
 
 
-def pack(py: Path, python: str, wheel: Path, port: int, home: Path) -> str:
+def pack(py: Path, python: str, wheel: Path, port: int, home: Path, *, md: bool = False) -> str:
+    examples = REPO / "examples" / "python"
+    source = examples / "md_conform" if md else examples
     cmd = [
         str(py),
         "-m",
         "mftik.pack",
+        *(["-kind", "md.conn"] if md else []),
         "-dir",
-        str(REPO / "examples" / "python"),
+        str(source),
         "-target",
-        "conform:Conform",
+        MD_ENTRYPOINT[-1] if md else ENTRYPOINT[-1],
         "-name",
         "conform",
         "-repo",
@@ -217,7 +240,7 @@ def pack(py: Path, python: str, wheel: Path, port: int, home: Path) -> str:
     return lines[0]
 
 
-def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
+def checkout_mftiko(work: Path) -> Path:
     checkout = work / "mftiko"
     run(["git", "init", str(checkout)])
     run(["git", "-C", str(checkout), "remote", "add", "origin", MFTIKO_URL])
@@ -226,7 +249,11 @@ def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
     dest = checkout / "cmd" / "mftik-pack-check"
     dest.mkdir()
     shutil.copy(REPO / "tests" / "pack" / "check" / "main.go", dest / "main.go")
-    data = work / "artifact-data"
+    return checkout
+
+
+def check_image(checkout: Path, work: Path, port: int, digest: str, kind: str) -> dict[str, object]:
+    data = work / f"artifact-data-{kind}"
     data.mkdir()
     proc = subprocess.run(
         [
@@ -239,6 +266,8 @@ def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
             "mftik/conform",
             "-digest",
             digest,
+            "-kind",
+            kind,
             "-data",
             str(data),
         ],
@@ -255,19 +284,25 @@ def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
     return parsed
 
 
-def require_rootfs(report: dict[str, object], digest: str) -> Path:
+def require_rootfs(
+    report: dict[str, object],
+    digest: str,
+    kind: str = "strategy",
+    contracts: list[str] = CONTRACTS,
+    program: str = "conform/__init__.py",
+) -> Path:
     if report.get("digest") != digest:
         raise SystemExit(f"digest {report.get('digest')!r}")
-    if report.get("contracts") != CONTRACTS:
+    if report.get("contracts") != contracts:
         raise SystemExit(f"contracts {report.get('contracts')!r}")
-    if report.get("runtime") != "python" or report.get("kind") != "strategy":
+    if report.get("runtime") != "python" or report.get("kind") != kind:
         raise SystemExit(f"runtime {report.get('runtime')!r} kind {report.get('kind')!r}")
     rootfs = Path(str(report.get("rootfs", "")))
     if not rootfs.is_dir():
         raise SystemExit(f"rootfs {rootfs}")
-    strategy = rootfs / "app" / "conform" / "__init__.py"
-    if not strategy.is_file():
-        raise SystemExit(f"packed strategy missing {strategy}")
+    packed = rootfs / "app" / program
+    if not packed.is_file():
+        raise SystemExit(f"packed worker missing {packed}")
     return rootfs
 
 
@@ -311,10 +346,12 @@ def require_entrypoint(rootfs: Path, entrypoint: object) -> list[str]:
     return [str(part) for part in entrypoint]
 
 
-def require_manifest_entrypoint(rootfs: Path, entrypoint: object) -> list[str]:
+def require_manifest_entrypoint(
+    rootfs: Path, entrypoint: object, want: list[str] = ENTRYPOINT
+) -> list[str]:
     """``require_entrypoint`` plus the packed conform argv."""
     got = require_entrypoint(rootfs, entrypoint)
-    if got != ENTRYPOINT:
+    if got != want:
         raise SystemExit(f"entrypoint {got!r}")
     print(f"entrypoint {got[0]} is inside {rootfs}", file=sys.stderr)
     return got
@@ -359,6 +396,50 @@ def tool_dir_has_no_python(tool_dir: Path) -> None:
         raise SystemExit(f"mftiko-conformance is not on PATH {tool_dir}")
 
 
+def harness_env(tool_dir: Path, home: Path) -> dict[str, str]:
+    return {
+        "PATH": str(tool_dir),
+        "HOME": str(home),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+    }
+
+
+def run_md_conformance(
+    tool: Path, pulled: dict[str, object], digest: str, report_path: Path, work: Path
+) -> None:
+    rootfs = require_rootfs(pulled, digest, "md.conn", MD_CONTRACTS, "md_conform.py")
+    entry = require_manifest_entrypoint(rootfs, pulled.get("entrypoint"), MD_ENTRYPOINT)
+    manifest_pythonpath(pulled)
+    env = pulled["env"]
+    assert isinstance(env, dict)
+    tool_dir = tool.resolve().parent
+    tool_dir_has_no_python(tool_dir)
+    home = work / "md-conform-home"
+    home.mkdir()
+    # -disrupt is run by sh, which the harness looks for on PATH.
+    shell = work / "shell"
+    shell.mkdir()
+    (shell / "sh").symlink_to("/bin/sh")
+    harness = harness_env(tool_dir, home)
+    harness["PATH"] += f":{shell}"
+    cmd = [
+        str(tool.resolve()),
+        "-plane",
+        "md",
+        "-json",
+        str(report_path),
+        "-feeds",
+        ",".join(MD_FEEDS),
+        "-disrupt",
+        "kill -USR1 $WORKER_PID",
+        *(part for key, value in env.items() for part in ("-env", f"{key}={value}")),
+        "--",
+        *entry,
+    ]
+    run(cmd, cwd=rootfs, env=harness)
+    run([sys.executable, str(CHECK_REPORT), str(report_path), str(MD_CHECKS)])
+
+
 def run_conformance(
     tool: Path,
     rootfs: Path,
@@ -370,11 +451,7 @@ def run_conformance(
     tool_dir_has_no_python(tool_dir)
     home = work / "conform-home"
     home.mkdir()
-    env = {
-        "PATH": str(tool_dir),
-        "HOME": str(home),
-        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
-    }
+    env = harness_env(tool_dir, home)
     cmd = [str(tool.resolve()), "-json", str(report_path), "--", *entry]
     print("+", "PATH=" + env["PATH"], "cwd=" + str(rootfs), " ".join(cmd), file=sys.stderr)
     proc = subprocess.run(cmd, cwd=rootfs, env=env, check=False)
@@ -394,9 +471,9 @@ def assert_conformance_report(report: dict[str, object]) -> None:
             raise SystemExit(f"check {row!r}")
 
 
-def run(cmd: list[str], *, cwd: Path | None = None) -> None:
+def run(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     print("+", " ".join(cmd), file=sys.stderr)
-    proc = subprocess.run(cmd, cwd=cwd, check=False)
+    proc = subprocess.run(cmd, cwd=cwd, env=env, check=False)
     if proc.returncode != 0:
         raise SystemExit(f"command failed ({proc.returncode}): {' '.join(cmd)}")
 

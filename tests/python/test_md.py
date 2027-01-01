@@ -16,7 +16,7 @@ import unittest
 
 import mftik
 from mftik import md
-from mftik.md.run import _Worker, load_source
+from mftik.md.run import _Worker, describe, load_source
 
 
 class Good(md.Source):
@@ -115,6 +115,10 @@ class AnswerTests(unittest.TestCase):
         # A refusal is an answer, not a bug.
         self.assertNotIn("Refused", stderr)
         self.assertIn("KeyError", stderr)
+
+    def test_a_task_group_is_named_by_what_failed_in_it(self):
+        group = ExceptionGroup("a", [ExceptionGroup("b", [ConnectionError("gone")]), KeyError(1)])
+        self.assertEqual(describe(group), "ConnectionError: gone")
 
     def test_the_same_failure_has_one_traceback(self):
         answers: list[object] = []

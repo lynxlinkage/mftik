@@ -42,6 +42,9 @@ def load_source(spec: str) -> type[Source]:
 
 
 def describe(exc: BaseException) -> str:
+    # A TaskGroup wraps what went wrong in it, and its own text does not say what that was.
+    while isinstance(exc, BaseExceptionGroup):
+        exc = exc.exceptions[0]
     return f"{type(exc).__name__}: {exc}"
 
 

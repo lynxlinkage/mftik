@@ -661,3 +661,10 @@ E09-05 新增 Python 介面 `mftik.md` 與進入點 `python -m mftik.md.run modu
 測試：`crates/mftik-md/tests/worker.rs` 設 `MFTIK_PYTHON` 時改用 Python 寫的同一個 source（`md_scripted.py`）跑同一組程序測試，另有兩項只測 Python：關鍵字對應到每個欄位與該拋的例外；source 拋例外、占住 GIL 時的行為。
 
 單執行緒速度（2027-01-01，雲端容器 amd64、CPython 3.11，每次呼叫的時間）：`trade` 1.1 µs，`best_quote` 2.2 µs，`apply_book` 兩邊各 5 檔 3.7 µs、各 50 檔 17 µs；`json.loads` 一則成交再發送共 6.7 µs，約每秒 15 萬則。
+
+## 決定（2027-01-01，E09-D061–E09-D062）
+
+E09-06 新增 `examples/python/md_conform`，CI 以 `mftiko-conformance -plane md` 檢查它。
+
+- **E09-D061** 每個 Python 版本（3.11、3.12、3.13）跑兩次，各 19 項：一次在裝了 wheel 的 venv，一次在 `mftik.pack -kind md.conn` 打包、以釘住的 mftiko `artifact` 解開的 rootfs。MD 的檢查工具收 `-env`，所以 rootfs 直接用 manifest 的環境變數，不像策略那次要補 `.pth`。沿用現有的兩個 job，不另開。
+- **E09-D062** `connect` 用 `asyncio.TaskGroup` 是預期的寫法（訂閱、讀取、主動斷線各一個 task），所以 `ExceptionGroup` 的錯誤文字取裡面第一個例外；traceback 仍印完整的。
