@@ -10,7 +10,7 @@ It serves `trade`, `bestquote`, and `orderbook_delta` of `Mexc_Spot_*`, at most 
 {"speed": "10ms", "ws": "wss://wbs-api.mexc.com/ws", "rest": "https://api.mexc.com"}
 ```
 
-`speed` is how often MEXC sends, `10ms` or `100ms`. No API key is needed.
+`speed` is how often MEXC sends, `10ms` or `100ms`. No API key is needed. It connects to MEXC directly: it does not use an HTTP proxy.
 
 ## Check it
 

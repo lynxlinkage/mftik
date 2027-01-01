@@ -625,3 +625,5 @@ E09-02 新增 `crates/mftik-md` 與 `examples/rust/mexc_md`。C4 狀態機、fra
 - **E09-D023** `mexc_md` 的訂閱被拒時 feed 維持 `PENDING`，每次 ping 重試，不回 `REJECTED`：MEXC 的 `Blocked!` 不說明是不是永久的（PROTOCOL §13.4）。
 
 MEXC 的行為（2027-01-01 對真的交易所查證）寫在 `examples/rust/mexc_md/README.md`。SYM 沒有 MEXC 商品，所以在正式環境每個 feed 都會是 `REJECTED`（`not listed`）。
+
+測試分三層：`core`、`tape`、`wire` 的單元測試不做 IO；`crates/mftik-md/tests/worker.rs` 起真的子行程與帶 JWT 的 nats-server，交易所是測試開的 TCP 連線，涵蓋 NATS 重啟、交易所斷線、source 阻塞時 Beat 照送、source panic、SIGTERM、shim 消失與不合法的 Init；整份契約由 `mftiko-conformance -plane md` 檢查。
