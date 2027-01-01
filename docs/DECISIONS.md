@@ -682,3 +682,10 @@ E09-07 新增 `docs/python/md.md` 與 `docs/rust/md.md`。
 ## 決定（2027-01-01，E09-D074）
 
 - **E09-D074** CI 的 Rust 改由 `.github/actions/rust`（`scripts/install-rust-toolchain`）安裝，只裝 `rust-toolchain.toml` 釘的版本，不再用 `dtolnay/rust-toolchain@stable`。原本那個 action 裝的是最新的 stable，repo 裡用不到；釘住的版本是第一個 `cargo` 指令時由 rustup 自動裝的。PR #508 的 wheel job 遇到機器上有裝到一半的 1.99.1，自動安裝報 `detected conflict: 'bin/cargo-clippy'` 就失敗了。現在安裝是獨立的一步：失敗就移除該版本再裝，最多四次，並確認 `rustc`、`cargo`、`rustfmt`、`clippy` 都能執行。`release.yml` 的 wheel 用同一個 action，macOS 也是。
+
+## 決定（2027-01-01，E09-D081–E09-D082）
+
+E09-08 發佈 2.2.0。
+
+- **E09-D081** 版本改成 2.2.0（E09-D008）：只加功能。策略的 API、映像與 `Hello.contracts` 都沒變；`mftik.md.v1` 的 import 照舊。改的地方同 E05-D071，加上 `docs/rust/install.md` 的 tag。
+- **E09-D082** epic 分支合併進 `main` 之後，在 `main` 打 `v2.2.0`，由 `release.yml` 發到 PyPI。Yi Te 於 2027-01-01 同意發佈。

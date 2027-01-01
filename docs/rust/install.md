@@ -22,12 +22,12 @@ In a new binary crate:
 ```bash
 cargo new hello
 cd hello
-cargo add --git https://github.com/lynxlinkage/mftik --tag v2.1.0 mftik-rt
+cargo add --git https://github.com/lynxlinkage/mftik --tag v2.2.0 mftik-rt
 ```
 
 Plain `cargo add mftik-rt` fails because the crate is not on crates.io. `cargo install` does not apply: `mftik-rt` is a library, and the program you pack is your own binary that calls `mftik_rt::run`.
 
-`cargo add` writes the dependency with `version = "2.1.0"`. Written by hand, the manifest looks like this:
+`cargo add` writes the dependency with `version = "2.2.0"`. Written by hand, the manifest looks like this:
 
 ```toml
 [package]
@@ -41,7 +41,7 @@ name = "hello"
 path = "src/main.rs"
 
 [dependencies]
-mftik-rt = { git = "https://github.com/lynxlinkage/mftik", tag = "v2.1.0" }
+mftik-rt = { git = "https://github.com/lynxlinkage/mftik", tag = "v2.2.0" }
 ```
 
 Use a later tag to upgrade. cargo finds `mftik-rt` among the repository's workspace members by name. People working in this repository use a path dependency, as [`examples/rust/md_watch`](../../examples/rust/md_watch) does.
