@@ -18,7 +18,7 @@ A name that starts with one underscore is part of the native module. Strategy co
 
 `topic` is the market-data topic strings. `volume` is `read` and `write` for the session directories. `main` is the entry of `python -m mftik.pack`. A hook does not call it.
 
-`common`, `md`, and `td` are the proto packages. Each has a `v1` submodule: `mftik.common.v1`, `mftik.md.v1`, and `mftik.td.v1`. Importing `mftik` registers those modules. There is no protobuf dependency, and there is no bytes marshal of these messages.
+`common`, `md`, and `td` are the proto packages. Each has a `v1` submodule: `mftik.common.v1`, `mftik.md.v1`, and `mftik.td.v1`. Importing `mftik` registers those modules. `md` is also the library for MD workers, [below](#md-workers). There is no protobuf dependency, and there is no bytes marshal of these messages.
 
 ## Context
 
@@ -188,6 +188,21 @@ Which venues support each topic, with missing fields and routes, is in the [venu
 `read` looks in the volume directory, then the input directory, and returns bytes or `None`. `write` replaces one file atomically. See [Volume and inputs](volume.md).
 
 `volume_read` and `volume_write` are the same operations on the native module. Strategy code calls `read` and `write`.
+
+## MD workers
+
+`mftik.md` is for a program that brings market data to a session, not for a strategy. [Market data of your own](md.md) explains it. `mftik.md.Feed` is not the `mftik.Feed` a strategy receives.
+
+| Name | What it is |
+| --- | --- |
+| `Source` | The base class. `accept` and `connect` are required. `init` is the `Init`, unless the class has an `__init__` of its own |
+| `Init` | `instance` and `params`, which are bytes |
+| `Feed` | `key`, `topic`, `ticker`, and `info`. `__eq__` and `__hash__` go by the key |
+| `Link` | One connection. `epoch`, `up`, `feeds`, and `changed`, which is a coroutine; `subscribed`, `waiting`, and `refuse`; `trade`, `agg_trade`, `best_quote`, `kline`, `ticker`, `liquidation`, `funding_rate`, `open_interest`, `greeks`, and `mark_price`; `reset_book`, `apply_book`, and `lose_book` |
+| `Refused` | Raised by `accept`. The text is the reason |
+| `BookError` | The base of `NotServed`, `NotSynced`, `Crossed`, and `NoTick`. `Refused` and `BookError` are subclasses of `Error` |
+| `Side` | The same class as `mftik.common.v1.Side` |
+| `v1` | The event messages |
 
 ## Pack
 

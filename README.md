@@ -18,9 +18,12 @@ Decisions for this repo are in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 | `mftik-testkit` | `crates/mftik-testkit` | Dev-only nats-server and fake-shim harness (`publish = false`). |
 | `mftik-conform` | `examples/conform` | The Rust standard conformance strategy (PROTOCOL §9.8), the `conform` binary. |
 | `mftik-md-watch` | `examples/rust/md_watch` | The Rust md_watch example: one instrument's trades and book, the `md_watch` binary. |
+| `mftik-md-conform` | `examples/rust/md_conform` | The Rust standard conformance source: a made-up market as an MD worker, the `md_conform` binary. |
 | `mftik-mexc-md` | `examples/rust/mexc_md` | MEXC spot market data as an MD worker, the `mexc_md` binary. |
 
-The Python API is snake_case and matches the Go SDK's hook and context names. The user guide and API reference are in [`docs/python`](docs/python/README.md). The Rust user guide is in [`docs/rust`](docs/rust/README.md). Its snippets are compiled by `cargo test --doc -p mftik-rt` (E08-D008).
+The Python package also has `mftik.md`, the MD worker library. `examples/python/md_conform` is its standard conformance source.
+
+The Python API is snake_case and matches the Go SDK's hook and context names. The user guide and API reference are in [`docs/python`](docs/python/README.md). The Rust user guide is in [`docs/rust`](docs/rust/README.md). Its snippets are compiled by `cargo test --doc -p mftik-rt -p mftik-md` (E08-D008).
 
 ## Proto
 

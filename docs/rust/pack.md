@@ -1,6 +1,6 @@
 # Pack and deploy
 
-`mftiko-pack -bin` builds a strategy image and pushes it. It ships with the `mftiko` CLI. Use mftiko v0.5.1 or later: an older `mftiko-pack` does not read the `mftiko.sdk=` record and refuses a Rust binary with `artifact: no sdk version in buildinfo`. A strategy author does not call it from a hook. The image is an OCI image used as an archive. The platform does not run it as a container. It unpacks the rootfs and executes the entrypoint.
+`mftiko-pack -bin` builds a strategy image and pushes it. With `-kind md.conn` it packs an MD worker ([Market data of your own](md.md)). It ships with the `mftiko` CLI. Use mftiko v0.5.1 or later: an older `mftiko-pack` does not read the `mftiko.sdk=` record and refuses a Rust binary with `artifact: no sdk version in buildinfo`. A strategy author does not call it from a hook. The image is an OCI image used as an archive. The platform does not run it as a container. It unpacks the rootfs and executes the entrypoint.
 
 A strategy that trades needs mftiko v0.7.0 or later to run. `mftik-rt` sends to `td.{order,view,evt}.{td_instance}.{api_id}` with each session account's `td_instance` (mftiko E21-D042–E21-D044), and an older mftiko's TD does not answer there. Each `accounts[]` entry of the session file needs `td_instance`.
 
