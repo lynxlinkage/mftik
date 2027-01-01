@@ -9,6 +9,7 @@ members = [
     "crates/mftik-md",
     "examples/conform",
     "examples/rust/md_watch",
+    "examples/rust/md_conform",
     "examples/rust/mexc_md",
 ]
 

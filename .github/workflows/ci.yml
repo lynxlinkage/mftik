@@ -173,6 +173,41 @@ jobs:
           path: report.json
           if-no-files-found: warn
 
+  # E09-D005, E09-D007: the Rust standard MD worker (examples/rust/md_conform,
+  # a made-up market) against the same tool's MD plane. No venue and no network.
+  # A skipped check fails the job too. mexc_md is only compiled and unit tested,
+  # in the rust job.
+  mftiko-conformance-md:
+    name: mftiko-conformance-md
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: false
+      - name: Install mftiko-conformance from the pinned mftiko commit
+        run: |
+          GOBIN="$RUNNER_TEMP/conformance-bin" bash scripts/install-mftiko-conformance
+          echo "$RUNNER_TEMP/conformance-bin" >> "$GITHUB_PATH"
+      - name: Build the conform source
+        run: cargo build --release -p mftik-md-conform
+      - name: Run mftiko-conformance -plane md
+        run: |
+          mftiko-conformance -plane md -json report-md.json \
+            -feeds trade.BinanceUM_Perp_BTCUSDT,orderbook_delta.BinanceUM_Perp_BTCUSDT,bestquote.BinanceUM_Perp_BTCUSDT,orderbook_delta.Okx_Spot_ETHUSDT \
+            -disrupt 'kill -USR1 $WORKER_PID' \
+            -- target/release/md_conform
+          scripts/check-conformance-report report-md.json 19
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mftiko-conformance-md-report
+          path: report-md.json
+          if-no-files-found: warn
+
   # E05-D011: one abi3 wheel, installed by the three Python conformance jobs.
   python-conform-wheel:
     name: python-conform-wheel

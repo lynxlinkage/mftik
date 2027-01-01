@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Fail unless an mftiko-conformance report has COUNT checks and all of them pass (E09-D007).
+
+    check-conformance-report REPORT.json COUNT
+
+mftiko-conformance exits 0 when a check is skipped. A check that is skipped in
+CI, such as reconnect without -disrupt, is a check nobody runs.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or not argv[1].isdigit():
+        print(__doc__, file=sys.stderr)
+        return 2
+    checks = json.loads(Path(argv[0]).read_text(encoding="utf-8"))["checks"]
+    bad = [check for check in checks if check["status"] != "pass"]
+    for check in bad:
+        print(f"{check['id']}: {check['status']} {check.get('detail', '')}", file=sys.stderr)
+    if len(checks) != int(argv[1]):
+        print(f"{len(checks)} checks, want {argv[1]}", file=sys.stderr)
+        return 1
+    if bad:
+        return 1
+    print(f"ok: {len(checks)} checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

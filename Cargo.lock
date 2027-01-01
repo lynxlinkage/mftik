@@ -1114,6 +1114,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mftik-md-conform"
+version = "2.1.0"
+dependencies = [
+ "mftik-md",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "mftik-md-watch"
 version = "2.1.0"
 dependencies = [
