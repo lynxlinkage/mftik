@@ -82,11 +82,25 @@ The registry, the account, the TD instance, and the input digest in these two fi
 
 ## Feeds
 
-`feeds` is the market data the session subscribes to. Each entry is `feed` and `md_instance`.
+`feeds` is the market data the session subscribes to. Each entry is `feed`, `md_instance`, and, optionally, `source`.
 
 `feed` is `<topic>.<UniversalTicker>`, for example `orderbook_delta.BinanceUM_Perp_BTCUSDT`. The topic decides the hook. `orderbook_delta` drives the local book and `on_book`. `trade` drives `on_trade`. The other topic strings are in [API reference](reference.md#topics), and each hook in [Lifecycle](lifecycle.md). The API does not check that the instrument exists. The strategy still calls `resolve` for the UID that events carry.
 
 `md_instance` is the MD instance that publishes the feed, from `mftiko instance list`.
+
+`source` is the `name` of an entry of `sources`. Left out, the feed comes from the platform's built-in worker.
+
+## Sources
+
+`sources` declares market-data programs other than the built-in one: MD workers written to PROTOCOL §13, for a venue or an encoding the platform does not have. It needs mftiko v0.9.0 or later, and an MD instance that allows declared sources. There are at most 16 entries, and at least one feed has to use each. An entry is `name`, `repository`, `ref`, and, optionally, `params`.
+
+`name` matches `^[a-z0-9][a-z0-9_-]{0,63}$` and is unique in the spec. `repository` and `ref` follow the same rules as in `strategy`, except that the manifest's `kind` must be `md.conn`.
+
+`params` is a JSON object for that program. The platform passes it on without reading it. It is stored and shown in the clear, and it stays in the session's record after the session ends, so an API key in it should only be able to read market data.
+
+Nothing changes in the strategy. The events, the local book, and `tape` are the same whichever program publishes the feed, and the SDK does not say which one it was. `fetch_klines` and `fetch_open_interest` do not go to a source: they ask the platform's fetch service for the instrument's venue. For a venue the service does not have, the callback gets a `ReadError`.
+
+Two entries with the same `repository`, digest, and `params` on one MD instance share a worker, across sessions too. In one session a feed has one source. To compare two, run two sessions.
 
 ## Accounts
 
@@ -135,6 +149,12 @@ A restart is a new process, a new incarnation of the same session. Nothing in me
 `name` matches `^[a-z0-9][a-z0-9_-]{0,63}$` and is unique in the spec. The strategy finds the files at `ctx.input_dir(name)`. `repository` is the full path of a data artifact. Like `strategy.repository`, its prefix must be on the API's allowed list, or the request fails with `/inputs/<i>/repository is not allowed`. `digest` pins it, and is required: an input does not take a tag. The API reads the input's manifest when the session is created. An input whose declared size is above the API's `max_input_bytes` (1 GiB unless the deployment changes it) fails with `/inputs/<i>/digest is too large`.
 
 A finished session's volume is packed into a data artifact, and its digest is the session status's `state_out`. Give that digest to the next session as an input to carry the state over. Its repository is the one the STS pushes `state_out` to, so that repository must be on the allowed list too. The `stateful` example reads its `state` input this way, when its volume is empty. See [Volume and inputs](volume.md).
+
+## Event log
+
+`event_log.enabled` records what the strategy was given and what it did, in the volume's `eventlog` directory. It is off by default, and needs mftiko v0.5.0 or later. [Replay](replay.md) reads the files.
+
+`event_log.keep_mb` is how much is kept. Past it, the oldest file is removed. 0 is 256 MiB. The files count against `limits.volume_mb`, so when that is not 0, `keep_mb` must be smaller, and 0 counts as 256.
 
 ## Not in the file
 

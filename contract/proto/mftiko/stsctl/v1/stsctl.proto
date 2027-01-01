@@ -51,7 +51,7 @@ message Fail {
 
 // ack 的完整快照：controller 整理進 SessionDemand.bindings（§3.3），STS agent 轉成這個格式送給 worker。
 message Bindings {
-  mftiko.common.v1.Version version = 1; // STS agent 為每個 session 產生，不是 etcd revision
+  mftiko.common.v1.Version version = 1; // STS agent 為每個 session 產生，不是 store 的 revision
   repeated FeedBinding feeds = 2;
   repeated SelectorBinding selectors = 3;
   repeated AccountBinding accounts = 4;
@@ -94,7 +94,7 @@ message QueueStat {
   uint32 max_age_ms = 4; // 上一個回報週期內，交給 hook 的事件中最老的那則的年齡
 }
 
-// 綁定的狀態，對應 provider 的 ack（§3.5）。值與 state.v1.EntryState 相同；stsctl 自己定義，策略的契約才不綁在 etcd 的
+// 綁定的狀態，對應 provider 的 ack（§3.5）。值與 state.v1.EntryState 相同；stsctl 自己定義，策略的契約才不綁在 store 的
 // schema 上（DECISIONS E00-D007）。
 enum BindingState {
   BINDING_STATE_UNSPECIFIED = 0; // provider 沒有 ack（沉默）

@@ -7,7 +7,7 @@ import "mftiko/session/v1/selector.proto";
 
 option go_package = "github.com/BullionBear/mftiko/contract/gen/mftiko/session/v1;sessionv1";
 
-// session 的宣告：使用者經 API server 寫進 etcd（§3.1）；controller 依它推導需求，STS agent 依它起 worker，策略在
+// session 的宣告：使用者經 API server 寫進 store（§3.1）；controller 依它推導需求，STS agent 依它起 worker，策略在
 // InitPayload 拿到自己宣告的那一份（§6.1）。歸 STS 擁有；state.v1、stsctl.v1 與 API 的契約都 import 它（DECISIONS E00-D007）。
 // 商品在這裡寫 UniversalTicker，不寫 UID（E02-D003）。ticker 解成 UID 發生在這份 spec 載入時，不在這份宣告裡。
 
@@ -31,6 +31,7 @@ message SessionSpec {
   // Stop 的 grace（E09-D018、E09-D062）。0 = STS 部署設定的預設，10 秒。
   uint32 grace_ms = 16;
   EventLog event_log = 17; // 策略事件紀錄（E20-D007）；省略就是關閉
+  repeated SourceDecl sources = 18; // 這個 session 用到的 MD 實作（E24-D002）；沒有就全部用內建
 }
 
 // 策略事件紀錄：SDK 把交給策略的輸入與策略的輸出寫進 session volume 的 eventlog/（E20-D006、PROTOCOL §12）。
@@ -64,6 +65,17 @@ message StrategyRef {
 message FeedDecl {
   string feed = 1;        // 正規 feed key（<topic>.<UniversalTicker>）。載入邊界才解成 UID
   string md_instance = 2; // API 驗證後填入
+  string source = 3;      // SourceDecl.name；空的是內建的 mftiko-md-conn（E24-D002）
+}
+
+// 一個 MD 的實作：照 PROTOCOL §13 寫的程式。形狀同 StrategyRef 加 params；MD agent 不解讀 params，也不看 feed 的 venue 與
+// topic（E24-D003）。同一個 MD instance 上 id 相同的宣告共用一個 worker。
+message SourceDecl {
+  string name = 1;       // spec 內唯一，^[a-z0-9][a-z0-9_-]{0,63}$；FeedDecl.source 引用它
+  string id = 2;         // source_id，16 個小寫 hex。API 建立 session 時算，其他元件只抄（E24-D003）
+  string code = 3;       // OCI image digest（"sha256:…"）
+  string repository = 4; // 拉取用的 OCI repository，含 host
+  bytes params = 5;      // 作者自己的設定，平台不解讀
 }
 
 message AccountDecl {

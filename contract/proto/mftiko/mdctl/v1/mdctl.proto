@@ -26,6 +26,20 @@ message InitPayload {
   uint32 tape_max_events = 13;
   // 這個 worker 全部 tape 的位元組上限。0 表示 256 MiB。訊息、slot、索引與 chunk 都算。超過時回收最舊的 64 KiB chunk（E04-D058）。
   uint64 tape_budget_bytes = 14;
+  // 15 留給 selector 成員的退訂延遲（#208）。
+
+  // 以下只給 session spec 宣告的實作（PROTOCOL §13）。對它們，venue、route、n、url、book_buffer_*、tape_* 都是空的。
+  bytes params = 16;        // SourceDecl.params，原樣
+  string feed_prefix = 17;  // md.v1.f.{inst}.{source_id}。行情發到 {feed_prefix}.{topic}.{ticker}
+  string view_prefix = 18;  // md.v1.view.{inst}.{source_id}
+  NatsCredentials nats = 19; // 這個 worker 自己的 NATS 憑證（E24-D005）
+}
+
+// 一份 NATS user。只在進程記憶體裡，不落檔、不寫 log。
+message NatsCredentials {
+  string user_jwt = 1;
+  string seed = 2;         // NKey seed
+  string inbox_prefix = 3; // reply inbox 的前綴；這份憑證只訂得到它底下的 subject
 }
 
 // Start 沒有 payload：連上 websocket，等第一份 Desired。

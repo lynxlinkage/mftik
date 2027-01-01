@@ -588,3 +588,30 @@ E07-D023：hook 的例外照 E04-D004、E07-D008 記成 `{type(e).__name__}: {st
 - Python 經由同一個 runtime，不另外改程式；`docs/python` 與 `docs/rust` 的 lifecycle 加「Orders in `on_stop`」，context 與 errors 指過去。
 
 測試：`dispatch` 的結束順序測試改成新順序，另加 OnStop 等待撤單結果、以及等不到結果時以期限結束；`a_hold_panic_skips_the_rest_of_the_stop` 取代 unsubscribe panic 的版本（unsubscribe 現在在最後）。`tdpath` 照 Go `TestStopCancel` 加 hold、放行、接受後等終態、被拒即結束、逾時等 `td.evt`、`abandon_round`，以及結束前送出的撤單不列入等待。`mftik-rt` 以真的 nats-server 測 OnStop 撤單：Submit 被拒、Cancel 送出、取消的 `td.evt` 在 `on_stop` 返回前交付；回覆逾時時仍等到 `td.evt`。原本「退訂後交付」的兩個測試改成新語意：交付期間 `td.evt` 仍收得到，結束退訂之後的事件不再收到。mftiko-conformance（`868982d`）全數通過。
+
+
+## 決定（Yi Te，2027-01-01，E09-D001–E09-D010）
+
+E09：讓人用 Python 或 Rust 寫 mftiko 的 MD worker（mftiko E24，PROTOCOL §13），完整度比照 STS。TD 只支援打包。
+
+- **E09-D001** 協定邏輯延續 sans-IO，放 `mftik-md` 自己的 `core`；不併進 `mftik-core`，策略不依賴它。
+- **E09-D002** Rust API 對齊 Go `sdk/md` 的概念與名稱，不逐一對照。
+- **E09-D003** Python 介面放在同一個 `mftik` wheel 的 `mftik.md`。`mftik.Feed` 已被策略端用掉，所以不放頂層。
+- **E09-D004** Python 作者只寫連線與解碼；envelope、`seq`、tape、訂單簿、`md.view`、Beat 都在 Rust。
+- **E09-D005** CI 的 MD conformance 用不連外網的合成行情源。`mexc_md` 在 CI 只編譯和跑單元測試。
+- **E09-D006** 第一版一個 worker 一條連線，不做 Go `Link.Take` 那種不留缺口的換線。代價是 `mexc_md` 上限 30 個 feed、每 23 小時有短暫缺口。之後加上時盡量只增不改。
+- **E09-D007** 驗收標準是 `mftiko-conformance -plane md` 19 項全過，`reconnect` 不得略過。
+- **E09-D008** 版本 2.2.0：只加功能，不改既有 API。
+- **E09-D009** Python 的 `connect` 用 asyncio。
+- **E09-D010** `mexc_md` 留在 repo，作為真實交易所的範例；接受 `Cargo.lock` 多出 TLS 與 HTTP 的依賴。E09-01 獨立先合，不等其他票。
+
+不在 E09：TD worker library（等第一個真的要接的交易端，同 mftiko E24-D029）、mftiko 的任何改動、mftiko E23 草案的 `symbol.Ref`。
+
+各票決策區段：E09-01 從 D011 起，依此類推。
+
+E09-01 把 pin 從 `868982d` 改到 mftiko v0.12.0（`07d7d19`，PROTOCOL v1.107 到 v1.119）：
+
+- 這段區間策略 SDK 用的契約（§5、§6.1、§7.1、§7.2、§9、§12）沒有語意改動，runtime 不改程式。mftiko #606（OnStop 的錯誤被吃掉）在這裡不存在：`dispatch` 的 `on_stop` 先看 `stop_res` 再看 `exited`。
+- proto 多了 `session.v1.SourceDecl`、`FeedDecl.source`、`mdctl.v1.InitPayload` 的 16–19、`tdctl.v1.InitPayload.params`、`state.v1.Account.worker`，以及契約 S 的 `sym/v1/service.proto`。契約 S 是給平台外的服務，策略仍走 NATS `sym`，這裡只是跟著整包複製。
+- 宣告的 MD worker 的 subject 多一段 `source_id`。SDK 直接用 binding 給的 subject，`md.view` 只換前綴，所以不用改。
+- `docs/python/session.md` 補 `sources`、`feeds[].source`，以及先前漏掉的 `event_log`；兩份 `pack.md` 更新 CLI 的登入方式。

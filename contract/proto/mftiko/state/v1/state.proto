@@ -17,12 +17,20 @@ message Account {
   // 帳號種類（DECISIONS E03-D001），不是 venue：BinancePM 可以交易 Binance、BinanceUM、BinanceCM 的商品。
   // 兩個 enum 的名稱可能相同（帳號種類 BinanceUM 交易 venue BinanceUM），不可互查。
   string kind = 2;
-  bytes sealed_credentials = 3; // AccountCredentials 以 TD instance 的公鑰封裝（E06-D013、§3.6）；etcd 裡不放明文
+  bytes sealed_credentials = 3; // AccountCredentials 以 TD instance 的公鑰封裝（E06-D013、§3.6）；store 裡不放明文
   AccountSettings settings = 4;
   bool enabled = 5;
+  AccountWorker worker = 6; // 這個帳號的 TD 實作（E24-D023）。不設就是內建的
 }
 
-// sealed_credentials 封裝前的明文（E06-D013）。只在封裝工具、API server 與 TD agent 的記憶體裡；不進 etcd、不進 log。
+// 一個宣告的 TD 實作（PROTOCOL §14.1）。API 把交易員寫的 ref 解析成 digest 才寫進來。
+message AccountWorker {
+  string repository = 1; // 拉取用的 OCI repository，含 host
+  string code = 2;       // OCI image digest（"sha256:…"）
+  bytes params = 3;      // 作者自己的設定，JSON 物件，平台不解讀。明文，不放憑證
+}
+
+// sealed_credentials 封裝前的明文（E06-D013）。只在封裝工具、API server 與 TD agent 的記憶體裡；不進 store、不進 log。
 // api_id 與 kind 一起封進去，解開之後與帳號的 key、宣告比對：一個帳號的密文搬到另一個帳號底下就解不出來用。
 message AccountCredentials {
   int64 api_id = 1;
@@ -74,7 +82,7 @@ message StateSnapshot {
   uint64 size_bytes = 6;
 }
 
-// ---------- controller 寫（不綁 lease，DECISIONS E09-D001、E09-D007）----------
+// ---------- controller 寫（不跟著租約，DECISIONS E09-D001、E09-D007）----------
 
 // MD、TD 的需求項目（§3.3）。
 message DemandEntry {
@@ -83,8 +91,9 @@ message DemandEntry {
     mftiko.session.v1.SelectorDecl selector = 2;
     int64 api_id = 3;
   }
-  int64 spec_revision = 10; // 推導自哪一版 session spec；只供除錯，可能來自另一個 cluster，不做比較
+  int64 spec_revision = 10; // 推導自哪一版 session spec；只供除錯，不做比較
   repeated uint32 algo_ids = 11; // 只有帳號項目：同 AccountDecl.algo_ids。TD agent 不讀它（E06-D016）
+  mftiko.session.v1.SourceDecl source = 12; // 只有 feed 項目：FeedDecl.source 指名的宣告，從 spec 原樣抄。不設 = 內建（E24-D003）
 }
 
 // STS 的指派（§3.3）。STS agent 只跑有指派的 session。
@@ -119,11 +128,11 @@ enum EntryState {
   ENTRY_STATE_DEAD = 4;
 }
 
-// 不綁 lease（§3.2 W7）。provider 的 AgentRecord 不在時，是它最後寫下的狀態。
+// 不跟著租約（§3.2 W7）。provider 的 AgentRecord 不在時，是它最後寫下的狀態。
 message EntryStatus {
   EntryState state = 1;
   string reason = 2;
-  // feed：完整的 subject（md.v1.f.{inst}.{topic}.{ticker}，E04-D055）。NATS topic 用人讀的名字，不用 UID。selector：成員 subject 的前綴（md.v1.f.{inst}）；
+  // feed：完整的 subject（md.v1.f.{inst}.{topic}.{ticker}，E04-D055；宣告的實作在 {inst} 之後多一段 source_id，E24-D004）。NATS topic 用人讀的名字，不用 UID。selector：成員 subject 的前綴（md.v1.f.{inst}）；
   // 帳號：td.order.{td_instance}.{api_id}。由 provider 決定，訂閱端不自己組（PROTOCOL §7、DECISIONS E01-D006）。
   string subject = 3;
   mftiko.common.v1.WorkerRef worker = 4;
@@ -133,7 +142,7 @@ message EntryStatus {
 
 // ---------- agent 自己 ----------
 
-// 綁在選主 session 的 lease 上（§3.2 W7）：存在就表示這個 instance 有活著的 agent。
+// 跟著租約（§3.2 W7）：存在就表示這個 instance 有活著的 agent。
 message AgentRecord {
   string plane = 1;
   string instance = 2;
@@ -145,7 +154,7 @@ message AgentRecord {
   string log_addr = 8; // STS 當選時寫入（E14-D002）。值是 -log-advertise，預設 <hostname>:7442。MD、TD、controller 留空。
 }
 
-// 不綁 lease（§3.2 W7）。階段或 conditions 改變時寫；worker 確定不在之後由 agent 刪除。
+// 不跟著租約（§3.2 W7）。階段或 conditions 改變時寫；worker 確定不在之後由 agent 刪除。
 message WorkerStatus {
   mftiko.common.v1.WorkerRef worker = 1;
   string phase = 2; // STARTING | RUNNING | STOPPING | BACKOFF | EXITED | LOST
