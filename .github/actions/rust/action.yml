@@ -1,0 +1,11 @@
+name: rust
+description: Install the toolchain that rust-toolchain.toml pins (E09-D074).
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        scripts/install-rust-toolchain
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        echo "CARGO_TERM_COLOR=always" >> "$GITHUB_ENV"
