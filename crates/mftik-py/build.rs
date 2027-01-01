@@ -1112,10 +1112,13 @@ fn write_pyi(root: &Path, model: &Model) -> Result<(), Box<dyn std::error::Error
         let (parent, _) = relative.rsplit_once('.').ok_or("module has no parent")?;
         let dir = root.join(parent);
         fs::create_dir_all(&dir)?;
-        fs::write(
-            dir.join("__init__.pyi"),
-            "from . import v1 as v1\n\n__all__ = [\"v1\"]\n",
-        )?;
+        // mftik.md is a package of its own, with a stub written by hand.
+        if parent != "md" {
+            fs::write(
+                dir.join("__init__.pyi"),
+                "from . import v1 as v1\n\n__all__ = [\"v1\"]\n",
+            )?;
+        }
         fs::write(dir.join("v1.pyi"), emit_pyi(module, enums, messages)?)?;
     }
     Ok(())

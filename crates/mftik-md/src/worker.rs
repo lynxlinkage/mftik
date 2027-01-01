@@ -163,9 +163,10 @@ pub(crate) async fn publish(nats: Client, mut outbox: mpsc::Receiver<(String, By
 
 /// Keeps SYM's rows, the source's verdicts, and the `md.view` responders in
 /// step with the agent's list.
-pub(crate) async fn follow<A>(shared: Arc<Shared>, nats: Client, view_prefix: String, accept: A)
+pub(crate) async fn follow<A, V>(shared: Arc<Shared>, nats: Client, view_prefix: String, accept: A)
 where
-    A: Fn(&Feed) -> Result<(), String>,
+    A: Fn(Feed) -> V,
+    V: Future<Output = Result<(), String>>,
 {
     let mut views: HashMap<String, AbortHandle> = HashMap::new();
     let mut notices = None;
@@ -185,7 +186,7 @@ where
             }
         }
         for feed in shared.with(|core, _| core.unasked()) {
-            let verdict = accept(&feed);
+            let verdict = accept(feed.clone()).await;
             shared.with(|core, _| core.admit(feed, verdict));
         }
         complete &= bind_views(&shared, &nats, &view_prefix, &mut views).await;
@@ -302,6 +303,10 @@ async fn bind_views(
 ///
 /// Calls for a feed the connection does not serve, because it left the list
 /// or its instrument is halted, do nothing and say so where they can.
+///
+/// A clone is the same connection, for a task of its own. Once `connect` has
+/// returned, no clone publishes.
+#[derive(Clone)]
 pub struct Link {
     shared: Arc<Shared>,
     epoch: u64,

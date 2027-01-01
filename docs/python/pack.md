@@ -12,7 +12,7 @@ A failure raises `PackError` inside the tool. The command prints one line, `mfti
 
 `-dir` is the strategy directory. The top-level module of `-target` has to live there, either as `module.py` or as `module/__init__.py`. `-target` is the same `module:Class` string that `python -m mftik.run` takes. Dotted module names are allowed when that top-level package is in the directory.
 
-`-kind` is `strategy` (the default), `md.conn`, or `td.account`. An `md.conn` worker is one a session's `sources` can name, and a `td.account` worker one an account can name, in place of a built-in one (PROTOCOL §13, §14). Their `-target` may be a file: the path of a `.py` file relative to `-dir`, such as `worker.py` or `venue/main.py`. The image runs that file with its interpreter, from the rootfs, with `app` and `site-packages` importable. The file speaks the worker contract itself. A strategy's target is always `module:Class`.
+`-kind` is `strategy` (the default), `md.conn`, or `td.account`. An `md.conn` worker is one a session's `sources` can name, and a `td.account` worker one an account can name, in place of a built-in one (PROTOCOL §13, §14). An `md.conn` target is a `mftik.md.Source` as `module:Class`, which the image runs with `python -m mftik.md.run`. For both, `-target` may also be a file: the path of a `.py` file relative to `-dir`, such as `worker.py` or `venue/main.py`. The image runs that file with its interpreter, from the rootfs, with `app` and `site-packages` importable. The file speaks the worker contract itself. A strategy's target is always `module:Class`.
 
 `-name` is the manifest's name. It must be non-empty and must not contain control characters. `-repo` is `host/repository`, with no URL scheme. The host may include a port. `-tag` is optional. It must start with a letter, a digit, or an underscore, and the rest may be letters, digits, underscore, dot, or hyphen, up to 128 characters.
 
@@ -34,7 +34,7 @@ The image has three layers. The first is the interpreter and the SDK. The second
 
 The manifest says `schema` `mftiko.worker.v1`, `kind` `strategy`, `runtime` `python`, `os` `linux`, and `arch` `amd64`. The entrypoint is `python/bin/python3 -m mftik.run` plus the `-target` string. The environment sets `PYTHONPATH` to `app:site-packages`, `MFTIK_RELEASE` to the packed SDK version, and `PYTHONDONTWRITEBYTECODE` to `1`, then the `-env` pairs. `Hello.contracts`, and the manifest's contract list, are `worker.v1`, `stsctl.v1`, `md.v1`, and `td.v1`. The packer reads that list from the installed SDK rather than keeping a second copy.
 
-An `md.conn` or `td.account` image differs in the manifest only. `kind` is the one given, `sdk` is empty, as `mftiko-pack` leaves it, and the contracts are `worker.v1`, `mdctl.v1`, and `md.v1`, or `worker.v1`, `tdctl.v1`, and `td.v1`. For a file target the entrypoint is `python/bin/python3 app/` plus the path.
+An `md.conn` or `td.account` image differs in the manifest only. `kind` is the one given, `sdk` is empty, as `mftiko-pack` leaves it, and the contracts are `worker.v1`, `mdctl.v1`, and `md.v1`, or `worker.v1`, `tdctl.v1`, and `td.v1`. For `module:Class` the entrypoint is `python/bin/python3 -m mftik.md.run` plus the `-target` string. For a file target it is `python/bin/python3 app/` plus the path.
 
 The platform checks the manifest before it starts the process. A contract the platform requires and the image does not list, a wrong operating system or architecture, or a rootfs that fails the archive checks ends the session `INIT_FAILED` without running the strategy.
 

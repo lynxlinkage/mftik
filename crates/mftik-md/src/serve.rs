@@ -5,6 +5,7 @@
 //! slow venue nor a slow decode holds Beat up.
 
 use std::convert::Infallible;
+use std::panic::resume_unwind;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -301,7 +302,15 @@ where
             Arc::clone(&ready.shared),
             ready.nats.clone(),
             ready.view_prefix.clone(),
-            move |feed| judge.accept(feed),
+            move |feed| {
+                let judge = Arc::clone(&judge);
+                let verdict = tokio::task::spawn_blocking(move || judge.accept(&feed));
+                async move {
+                    verdict
+                        .await
+                        .unwrap_or_else(|err| resume_unwind(err.into_panic()))
+                }
+            },
         ));
         let (source, shared) = (Arc::clone(&ready.source), Arc::clone(&ready.shared));
         let keeping = self.io.spawn(async move { keep(&*source, &shared).await });
@@ -343,7 +352,8 @@ async fn init<S, F>(
     open: F,
 ) -> Result<Ready<S>, CallError>
 where
-    F: FnOnce(Init) -> Result<S, String>,
+    S: Source,
+    F: FnOnce(Init) -> Result<S, String> + Send + 'static,
 {
     let failed = |why: &str| CallError::Failed(why.to_owned());
     let payload = InitPayload::decode(payload).map_err(|_| failed("init payload"))?;
@@ -357,12 +367,16 @@ where
     if url.is_empty() {
         return Err(failed("MFTIKO_NATS_URL is empty"));
     }
-    let source = open(Init {
+    let given = Init {
         instance: payload.md_instance,
         params: payload.params,
         log: log.clone(),
-    })
-    .map_err(CallError::Failed)?;
+    };
+    // The author's code may block. This thread runs the timers.
+    let source = tokio::task::spawn_blocking(move || open(given))
+        .await
+        .map_err(|_| failed("open panicked"))?
+        .map_err(CallError::Failed)?;
 
     let report: SendReport = Box::new(move |report| {
         let report = wire::Report {

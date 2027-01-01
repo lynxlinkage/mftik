@@ -36,22 +36,23 @@ from mftik._mftik import (
     UnknownUid,
     common,
     log,
-    md,
     td,
 )
+from mftik._mftik import md as _md
 from mftik._replay import replay
 from mftik._version import package_version
 from mftik.strategy import Strategy
 
-from . import topic
-from . import volume as volume
-
 sys.modules["mftik.common"] = common
 sys.modules["mftik.common.v1"] = common.v1
-sys.modules["mftik.md"] = md
-sys.modules["mftik.md.v1"] = md.v1
+sys.modules["mftik.md.v1"] = _md.v1
+# The native module only carries v1 and the classes. The package is python/mftik/md.
+sys.modules.pop("mftik.md", None)
 sys.modules["mftik.td"] = td
 sys.modules["mftik.td.v1"] = td.v1
+
+from . import md, topic  # noqa: E402
+from . import volume as volume  # noqa: E402
 
 __all__ = [
     "AlgoNotDeclared",

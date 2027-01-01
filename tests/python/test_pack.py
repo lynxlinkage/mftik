@@ -375,6 +375,13 @@ class KindTests(unittest.TestCase):
                     ["python/bin/python3", f"app/{target}"],
                 )
 
+    def test_a_class_runs_under_the_sdk(self):
+        for kind, runner in (("strategy", "mftik.run"), ("md.conn", "mftik.md.run")):
+            self.assertEqual(
+                worker_entrypoint(self.root, kind, "worker:Hello"),
+                ["python/bin/python3", "-m", runner, "worker:Hello"],
+            )
+
     def test_a_target_the_kind_cannot_run(self):
         outside = self.root.parent / "outside.py"
         for kind, target in (

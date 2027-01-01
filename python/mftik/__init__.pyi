@@ -34,12 +34,11 @@ from mftik._mftik import (
     UnknownUid,
     common,
     log,
-    md,
     td,
 )
 from mftik.strategy import Strategy
 
-from . import topic
+from . import md, topic
 from . import volume as volume
 
 __all__ = [

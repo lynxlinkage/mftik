@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// `component` on every strategy line (E06-D008).
+/// `component` on every strategy line (E06-D008), until [`set_component`].
 pub const COMPONENT: &str = "strategy";
 
 /// This crate's package version and full git commit (E06-D008).
@@ -176,6 +176,12 @@ pub fn set_strategy_identity(version: &str, commit: &str) {
     guard.commit = commit.to_owned();
 }
 
+/// `component` on the lines of [`emit`], for a worker that is not a strategy.
+pub fn set_component(name: &str) {
+    let mut guard = identity().write().unwrap_or_else(|err| err.into_inner());
+    guard.component = Some(name.to_owned());
+}
+
 /// Remembered for [`note`] once the plane has a session id.
 pub(crate) fn set_note_session(id: &str) {
     let mut guard = note_session()
@@ -297,6 +303,7 @@ fn with_scratch(body: impl FnOnce(&mut Scratch)) {
 }
 
 struct Identity {
+    component: Option<String>,
     version: String,
     commit: String,
 }
@@ -314,7 +321,7 @@ impl Identity {
         Record {
             level,
             now_ns,
-            component: COMPONENT,
+            component: self.component.as_deref().unwrap_or(COMPONENT),
             version: &self.version,
             commit: &self.commit,
             sdk_version: SDK_VERSION,
@@ -327,6 +334,7 @@ impl Identity {
 
 fn identity() -> &'static RwLock<Identity> {
     static IDENTITY: RwLock<Identity> = RwLock::new(Identity {
+        component: None,
         version: String::new(),
         commit: String::new(),
     });

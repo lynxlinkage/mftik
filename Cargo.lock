@@ -1165,6 +1165,7 @@ dependencies = [
  "futures-util",
  "heck",
  "mftik-core",
+ "mftik-md",
  "mftik-proto",
  "mftik-rt",
  "mftik-testkit",

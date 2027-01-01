@@ -42,6 +42,18 @@ pub struct Feed {
 }
 
 impl Feed {
+    /// A feed of `topic` on the instrument of `info`. [`crate::run`] makes the
+    /// ones a source gets; this is for a test of [`crate::Source::accept`].
+    pub fn new(topic: impl Into<String>, info: Info) -> Self {
+        let topic = topic.into();
+        Self {
+            key: format!("{topic}.{}", info.ticker),
+            topic,
+            ticker: info.ticker.clone(),
+            info: Arc::new(info),
+        }
+    }
+
     /// The feed as the platform writes it.
     pub fn key(&self) -> &str {
         &self.key
