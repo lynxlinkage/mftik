@@ -1,0 +1,26 @@
+[package]
+name = "mftik-md"
+description = "MD worker library: brings market data of your own to mftiko strategies (mftiko PROTOCOL §13)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-nats = { version = "0.50.0", default-features = false, features = ["nkeys", "ring"] }
+bytes = "1.12.1"
+futures-util = { version = "0.3.34", default-features = false }
+mftik-core = { path = "../mftik-core" }
+mftik-proto = { path = "../mftik-proto" }
+mftik-rt = { path = "../mftik-rt" }
+nkeys = "0.4.5"
+prost = "0.14.4"
+signal-hook = "0.4.5"
+tokio = { version = "1.54.1", features = ["rt", "time", "sync", "macros"] }
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+
+[dev-dependencies]
+libc = "0.2.191"
+mftik-testkit = { path = "../mftik-testkit" }
+tokio = { version = "1.54.1", features = ["io-util", "net", "rt-multi-thread"] }

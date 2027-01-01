@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Pack one strategy and run the unpacked rootfs (E04-D076).
+"""Pack one strategy and run the unpacked rootfs (E04-D076), then one MD and one TD worker.
 
 Builds the mftik wheel, pushes the same image twice to a registry on
 127.0.0.1, checks it with mftiko ``internal/platform/artifact`` at
-``dd73a2d421ca``, then runs Init, Start, and Stop through the fake shim.
+``MFTIKO_COMMIT``, then runs Init, Start, and Stop through the fake shim.
 Nothing is pushed to a host other than 127.0.0.1.
+
+The MD and TD workers (E09-03) are a script that runs itself. What it runs is the
+packer's part: the entrypoint, ``app``, and ``site-packages``. The contract is
+mftiko-conformance's to check.
 """
 
 from __future__ import annotations
@@ -25,7 +29,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 MFTIKO_COMMIT = "07d7d19e6a56f6dc871561c1c499bb2388c63d3e"
 MFTIKO_URL = "https://github.com/BullionBear/mftiko.git"
-CONTRACTS = ["worker.v1", "stsctl.v1", "md.v1", "td.v1"]
+CONTRACTS = {
+    "strategy": ["worker.v1", "stsctl.v1", "md.v1", "td.v1"],
+    "md.conn": ["worker.v1", "mdctl.v1", "md.v1"],
+    "td.account": ["worker.v1", "tdctl.v1", "td.v1"],
+}
 
 
 def main() -> None:
@@ -48,12 +56,21 @@ def main() -> None:
         again = pack(py, strategy, requirements, wheel, port, home)
         if digest != again:
             raise SystemExit(f"digest changed\n{digest}\n{again}")
-        report = check_image(work, port, digest)
+        checkout = checkout_mftiko(work)
+        report = check_image(checkout, work, port, digest, "strategy")
+        workers = {}
+        worker_dir = write_worker(work)
+        for kind in ("md.conn", "td.account"):
+            packed = pack(py, worker_dir, requirements, wheel, port, home, kind, "venue/main.py")
+            workers[kind] = check_image(checkout, work, port, packed, kind)
         stop_registry(registry)
         registry = None
         assert_report(report, digest)
         launch = write_launch(work, report)
         run_worker(launch)
+        for kind, worker in workers.items():
+            assert_worker(worker, kind)
+            run_script(worker)
     except Exception:
         print(f"mftik-pack e2e kept {work}", file=sys.stderr)
         raise
@@ -145,6 +162,23 @@ def write_strategy(work: Path) -> tuple[Path, Path]:
     return strategy, requirements
 
 
+def write_worker(work: Path) -> Path:
+    worker = work / "worker"
+    (worker / "venue").mkdir(parents=True)
+    (worker / "venue" / "main.py").write_text(
+        "import json\n"
+        "import sys\n"
+        "\n"
+        "import packsample\n"
+        "import shared\n"
+        "\n"
+        "print(json.dumps([sys.prefix, packsample.marker(), shared.NAME]), flush=True)\n",
+        encoding="utf-8",
+    )
+    (worker / "shared.py").write_text("NAME = 'pack-shared'\n", encoding="utf-8")
+    return worker
+
+
 def start_registry(work: Path) -> tuple[int, subprocess.Popen[bytes]]:
     port = free_port()
     binary = os.environ.get("MFTIK_REGISTRY_BIN", "")
@@ -219,17 +253,27 @@ def stop_registry(proc: subprocess.Popen[bytes]) -> None:
         proc.kill()
 
 
-def pack(py: Path, strategy: Path, requirements: Path, wheel: Path, port: int, home: Path) -> str:
+def pack(
+    py: Path,
+    strategy: Path,
+    requirements: Path,
+    wheel: Path,
+    port: int,
+    home: Path,
+    kind: str = "",
+    target: str = "hello:Hello",
+) -> str:
     cmd = [
         str(py),
         "-m",
         "mftik.pack",
+        *(["-kind", kind] if kind else []),
         "-dir",
         str(strategy),
         "-requirements",
         str(requirements),
         "-target",
-        "hello:Hello",
+        target,
         "-name",
         "pack-hello",
         "-repo",
@@ -257,7 +301,7 @@ def pack(py: Path, strategy: Path, requirements: Path, wheel: Path, port: int, h
     return lines[0]
 
 
-def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
+def checkout_mftiko(work: Path) -> Path:
     checkout = work / "mftiko"
     run(["git", "init", str(checkout)])
     run(["git", "-C", str(checkout), "remote", "add", "origin", MFTIKO_URL])
@@ -266,7 +310,11 @@ def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
     dest = checkout / "cmd" / "mftik-pack-check"
     dest.mkdir()
     shutil.copy(REPO / "tests" / "pack" / "check" / "main.go", dest / "main.go")
-    data = work / "artifact-data"
+    return checkout
+
+
+def check_image(checkout: Path, work: Path, port: int, digest: str, kind: str) -> dict[str, object]:
+    data = work / f"artifact-data-{kind}"
     data.mkdir()
     proc = subprocess.run(
         [
@@ -279,6 +327,8 @@ def check_image(work: Path, port: int, digest: str) -> dict[str, object]:
             "mftik/pack-hello",
             "-digest",
             digest,
+            "-kind",
+            kind,
             "-data",
             str(data),
         ],
@@ -302,13 +352,13 @@ def assert_report(report: dict[str, object], digest: str) -> None:
         "os": "linux",
         "arch": "amd64",
         "sdk_lang": "python",
-        "sdk_version": "2.1.0",
+        "sdk_version": "2.2.0",
         "digest": digest,
     }
     for key, value in expect.items():
         if report.get(key) != value:
             raise SystemExit(f"{key} is {report.get(key)!r}")
-    if report.get("contracts") != CONTRACTS:
+    if report.get("contracts") != CONTRACTS["strategy"]:
         raise SystemExit(f"contracts {report.get('contracts')!r}")
     entry = report.get("entrypoint")
     if entry != ["python/bin/python3", "-m", "mftik.run", "hello:Hello"]:
@@ -317,7 +367,7 @@ def assert_report(report: dict[str, object], digest: str) -> None:
     if not isinstance(env, dict):
         raise SystemExit(f"env {env!r}")
     if env != {
-        "MFTIK_RELEASE": "2.1.0",
+        "MFTIK_RELEASE": "2.2.0",
         "PACK_MARK": "pack-mark",
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONPATH": "app:site-packages",
@@ -344,6 +394,39 @@ def assert_report(report: dict[str, object], digest: str) -> None:
             target = os.readlink(path)
             if ".." in target.split("/"):
                 raise SystemExit(f"unsafe symlink {path} -> {target}")
+
+
+def assert_worker(report: dict[str, object], kind: str) -> None:
+    expect = {
+        "kind": kind,
+        "runtime": "python",
+        "sdk_lang": "",
+        "sdk_version": "",
+        "contracts": CONTRACTS[kind],
+        "entrypoint": ["python/bin/python3", "app/venue/main.py"],
+    }
+    for key, value in expect.items():
+        if report.get(key) != value:
+            raise SystemExit(f"{kind}: {key} is {report.get(key)!r}")
+
+
+def run_script(report: dict[str, object]) -> None:
+    """Start the entrypoint as the shim does: in the rootfs, with the manifest's env only."""
+    rootfs = Path(str(report["rootfs"]))
+    entry, env = report["entrypoint"], report["env"]
+    if not isinstance(entry, list) or not isinstance(env, dict):
+        raise SystemExit("report is incomplete")
+    proc = subprocess.run(
+        [str(rootfs / entry[0]), *entry[1:]],
+        cwd=rootfs,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    want = [str(rootfs / "python"), "pack-dep", "pack-shared"]
+    if proc.returncode != 0 or json.loads(proc.stdout) != want:
+        raise SystemExit(f"{report['kind']}: {proc.returncode} {proc.stdout!r}\n{proc.stderr}")
 
 
 def write_launch(work: Path, report: dict[str, object]) -> Path:

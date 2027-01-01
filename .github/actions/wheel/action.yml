@@ -39,8 +39,7 @@ runs:
       shell: bash
       run: rm -rf dist && mkdir dist
 
-    - if: inputs.platform == 'manylinux_2_35_x86_64'
-      uses: dtolnay/rust-toolchain@stable
+    - uses: ./.github/actions/rust
 
     # maturin build does not pass --sdist. The smoke step rejects one anyway.
     # No manylinux container (E06-D019). maturin refuses the tag when the

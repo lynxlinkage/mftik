@@ -1,0 +1,19 @@
+name: md-watch-made-up
+sts_instance: sts-jp-1
+strategy:
+  repository: ghcr.io/lynxlinkage/strategies/md_watch
+  ref: v2.2.0
+params:
+  ticker: BinanceUM_Perp_BTCUSDT
+  every_s: 10
+sources:
+  - name: made-up
+    repository: ghcr.io/lynxlinkage/sources/md_conform
+    ref: v2.2.0
+    params: {every_ms: 100}
+feeds:
+  - feed: orderbook_delta.BinanceUM_Perp_BTCUSDT
+    md_instance: md-jp-1
+    source: made-up
+restart:
+  mode: never

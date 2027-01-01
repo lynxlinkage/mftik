@@ -7,6 +7,7 @@
 mod context;
 mod error;
 mod log;
+mod md;
 mod proto;
 mod replay;
 mod sdk;
@@ -41,6 +42,7 @@ pub fn init_module(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()>
     error::register(py, module)?;
     sdk::register(py, module)?;
     proto::register(py, module)?;
+    md::register(py, module)?;
     topic::register(module)?;
     Ok(())
 }
@@ -134,16 +136,18 @@ fn before_exit(code: i32) {
     if code == mftik_core::c4::EXIT_HUNG || context::hook_depth() != 0 {
         return;
     }
-    Python::attach(|py| {
-        let Ok(sys) = py.import("sys") else {
-            return;
-        };
-        for name in ["stdout", "stderr"] {
-            if let Ok(stream) = sys.getattr(name) {
-                let _ = stream.call_method0("flush");
-            }
+    Python::attach(flush_streams);
+}
+
+fn flush_streams(py: Python<'_>) {
+    let Ok(sys) = py.import("sys") else {
+        return;
+    };
+    for name in ["stdout", "stderr"] {
+        if let Ok(stream) = sys.getattr(name) {
+            let _ = stream.call_method0("flush");
         }
-    });
+    }
 }
 
 pub(crate) fn invalid_context() -> PyErr {

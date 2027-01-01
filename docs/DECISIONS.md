@@ -615,3 +615,77 @@ E09-01 把 pin 從 `868982d` 改到 mftiko v0.12.0（`07d7d19`，PROTOCOL v1.107
 - proto 多了 `session.v1.SourceDecl`、`FeedDecl.source`、`mdctl.v1.InitPayload` 的 16–19、`tdctl.v1.InitPayload.params`、`state.v1.Account.worker`，以及契約 S 的 `sym/v1/service.proto`。契約 S 是給平台外的服務，策略仍走 NATS `sym`，這裡只是跟著整包複製。
 - 宣告的 MD worker 的 subject 多一段 `source_id`。SDK 直接用 binding 給的 subject，`md.view` 只換前綴，所以不用改。
 - `docs/python/session.md` 補 `sources`、`feeds[].source`，以及先前漏掉的 `event_log`；兩份 `pack.md` 更新 CLI 的登入方式。
+
+## 決定（2027-01-01，E09-D021–E09-D023）
+
+E09-02 新增 `crates/mftik-md` 與 `examples/rust/mexc_md`。C4 狀態機、frame、Beat、timers 沿用 `mftik-core` 與 `mftik-rt`，兩者沒有改。
+
+- **E09-D021** tape 的位元組上限是整個 worker 共用，預設 256 MiB，同 Go `sdk/md`；事件的 slot 與 header 都算在內。超過時先丟所有 tape 裡最舊的事件，不分 feed。時間窗（10 分鐘）與筆數（100000）仍是每個 feed 各自的。
+- **E09-D022** 更新後買一不低於賣一的訂單簿不發佈：`apply_book` 回 `Crossed` 並丟掉本地簿，由 source 重新同步。
+- **E09-D023** `mexc_md` 的訂閱被拒時 feed 維持 `PENDING`，每次 ping 重試，不回 `REJECTED`：MEXC 的 `Blocked!` 不說明是不是永久的（PROTOCOL §13.4）。
+
+MEXC 的行為（2027-01-01 對真的交易所查證）寫在 `examples/rust/mexc_md/README.md`。SYM 沒有 MEXC 商品，所以在正式環境每個 feed 都會是 `REJECTED`（`not listed`）。
+
+測試分三層：`core`、`tape`、`wire` 的單元測試不做 IO；`crates/mftik-md/tests/worker.rs` 起真的子行程與帶 JWT 的 nats-server，交易所是測試開的 TCP 連線，涵蓋 NATS 重啟、交易所斷線、source 阻塞時 Beat 照送、source panic、SIGTERM、shim 消失與不合法的 Init；整份契約由 `mftiko-conformance -plane md` 檢查。
+
+## 決定（2027-01-01，E09-D031–E09-D033）
+
+E09-03 讓 `mftik.pack` 也能打包 MD 與 TD worker。
+
+- **E09-D031** 旗標是 `-kind strategy|md.conn|td.account`，預設 `strategy`。同樣的輸入，策略映像的 digest 與之前相同。MD、TD 的 manifest 照 mftiko `PackWorkerDir`：`sdk` 留空，`contracts` 是 `worker.v1`、`mdctl.v1`、`md.v1`，或 `worker.v1`、`tdctl.v1`、`td.v1`。映像仍是三層。
+- **E09-D032** `-target` 是 `.py` 檔案（相對於 `-dir` 的路徑）時，entrypoint 直接執行它，給照協議手寫的 worker 用，只限 MD 與 TD。`module:Class` 交給 SDK 的進入點；TD 沒有 library，所以只收檔案。MD 的 `module:Class` 由 E09-05 接上。
+- **E09-D033** MD、TD 的 `contracts` 寫在 `build.py`。`tests/pack/check` 以釘住的 mftiko `artifact.WorkerContracts` 對照，兩邊不同 CI 就會失敗。
+
+`tests/python/pack_e2e.py` 對三種 kind 都打包、以 mftiko 的 `artifact` 拉取與解開；策略照舊用假 shim 跑完 Init、Start、Stop，MD 與 TD 以 manifest 的 entrypoint 與 env 起動，確認直譯器、`app` 與 `site-packages` 都來自 rootfs。
+
+## 決定（2027-01-01，E09-D041–E09-D043）
+
+E09-04 新增 `examples/rust/md_conform`（合成行情源）與 CI 的 `mftiko-conformance-md`。
+
+- **E09-D041** 合成行情是同一個行程裡的隨機漫步，不開 socket：連線的建立、重撥與退避已由 `crates/mftik-md/tests/worker.rs` 以真的 TCP 測過，這裡只測契約。同一個 seed 得到同一段行情。
+- **E09-D042** 它每 50 筆更新故意漏一筆，讓 CI 走過 `lose_book` 與同一條連線內的 `reset_book`。
+- **E09-D043** CI 要求 19 項全過，skip 也算失敗（`scripts/check-conformance-report`）：`mftiko-conformance` 有 skip 時 exit code 仍是 0，少給 `-disrupt` 就會漏掉 `reconnect` 而沒有人發現。
+
+## 決定（2027-01-01，E09-D051–E09-D057）
+
+E09-05 新增 Python 介面 `mftik.md` 與進入點 `python -m mftik.md.run module:Class`。
+
+- **E09-D051** asyncio 迴圈在 Python 主執行緒（signal handler 才能用），C4 在自己的執行緒，NATS、SYM、`md.view` 在 `mftik-io`。這兩條執行緒都不碰 GIL：要問 source 的事放進佇列，寫一個 byte 到迴圈監看的 socket。所以解碼占住 GIL 時 Beat 與 `md.view` 照常，結束最多等 0.5 秒 flush。
+- **E09-D052** `mftik.md` 原本是 native 模組掛的 proto 套件，現在是真的 Python 套件；`mftik.md.v1` 不變。`import mftik` 不會載入 asyncio。
+- **E09-D053** source 是 class，不是實例：worker 在 Init 之後以 `Class(init)` 建一次。Hello 與 Beat 在 import 之前就送出，import 或建構的例外是 Init 失敗，trader 看得到原因。
+- **E09-D054** `accept` 拋 `mftik.md.Refused` 是拒絕，原因就是它的文字；其他例外也是 `REJECTED`，但寫成 `型別: 文字` 並印 traceback。回傳值必須是 `None`，避免 `return False` 被當成接受。
+- **E09-D055** `connect` 拋任何例外（包含 `SystemExit`）都是斷線重撥，不結束 worker；同樣的錯誤連續發生只印一次 traceback。Rust 的 source panic 仍然結束 worker（`CRASHED`）。
+- **E09-D056** 事件用 `Link` 的關鍵字參數發送，一種事件一個方法，欄位名稱同 proto。數字是 NaN 或無限大就拋 `ValueError`；沒有的欄位不給，不會變成 0。訂單簿的錯誤是 `BookError` 的子類別 `NotServed`、`NotSynced`、`Crossed`、`NoTick`。
+- **E09-D057** `mftik-md` 的 `open` 與 `accept` 改在 tokio 的 blocking thread 上呼叫，不占 `mftik-io`；`Link` 可以 clone，給同一條連線的其他 task 用。`mftik.pack -kind md.conn` 的 `module:Class` 接到 `mftik.md.run`。
+
+測試：`crates/mftik-md/tests/worker.rs` 設 `MFTIK_PYTHON` 時改用 Python 寫的同一個 source（`md_scripted.py`）跑同一組程序測試，另有兩項只測 Python：關鍵字對應到每個欄位與該拋的例外；source 拋例外、占住 GIL 時的行為。
+
+單執行緒速度（2027-01-01，雲端容器 amd64、CPython 3.11，每次呼叫的時間）：`trade` 1.1 µs，`best_quote` 2.2 µs，`apply_book` 兩邊各 5 檔 3.7 µs、各 50 檔 17 µs；`json.loads` 一則成交再發送共 6.7 µs，約每秒 15 萬則。
+
+## 決定（2027-01-01，E09-D061–E09-D062）
+
+E09-06 新增 `examples/python/md_conform`，CI 以 `mftiko-conformance -plane md` 檢查它。
+
+- **E09-D061** 每個 Python 版本（3.11、3.12、3.13）跑兩次，各 19 項：一次在裝了 wheel 的 venv，一次在 `mftik.pack -kind md.conn` 打包、以釘住的 mftiko `artifact` 解開的 rootfs。MD 的檢查工具收 `-env`，所以 rootfs 直接用 manifest 的環境變數，不像策略那次要補 `.pth`。沿用現有的兩個 job，不另開。
+- **E09-D062** `connect` 用 `asyncio.TaskGroup` 是預期的寫法（訂閱、讀取、主動斷線各一個 task），所以 `ExceptionGroup` 的錯誤文字取裡面第一個例外；traceback 仍印完整的。
+
+## 決定（2027-01-01，E09-D071–E09-D073）
+
+E09-07 新增 `docs/python/md.md` 與 `docs/rust/md.md`。
+
+- **E09-D071** `scripts/check-python-doc-api` 也檢查 `mftik.md`；只有產生的 `md/v1.pyi` 不算公開名稱。
+- **E09-D072** `docs/rust/md.md` 由 `mftik-md` 的 doctest 編譯，不放進 `mftik-rt`：`mftik-rt` 不依賴 `mftik-md`。
+- **E09-D073** TD 只有一小節：沒有 library，打包用 `-kind td.account`，照 PROTOCOL §14 手寫，用 `mftiko-conformance -plane td` 檢查。
+
+`examples/python/md_conform/session.yaml` 讓 `md_watch` 收合成行情，平台上不需要真的交易所就能把整條路走一次。裡面的 image 還沒推，`ref` 先寫 `v2.2.0`。
+
+## 決定（2027-01-01，E09-D074）
+
+- **E09-D074** CI 的 Rust 改由 `.github/actions/rust`（`scripts/install-rust-toolchain`）安裝，只裝 `rust-toolchain.toml` 釘的版本，不再用 `dtolnay/rust-toolchain@stable`。原本那個 action 裝的是最新的 stable，repo 裡用不到；釘住的版本是第一個 `cargo` 指令時由 rustup 自動裝的。PR #508 的 wheel job 遇到機器上有裝到一半的 1.99.1，自動安裝報 `detected conflict: 'bin/cargo-clippy'` 就失敗了。現在安裝是獨立的一步：失敗就移除該版本再裝，最多四次，並確認 `rustc`、`cargo`、`rustfmt`、`clippy` 都能執行。`release.yml` 的 wheel 用同一個 action，macOS 也是。
+
+## 決定（2027-01-01，E09-D081–E09-D082）
+
+E09-08 發佈 2.2.0。
+
+- **E09-D081** 版本改成 2.2.0（E09-D008）：只加功能。策略的 API、映像與 `Hello.contracts` 都沒變；`mftik.md.v1` 的 import 照舊。改的地方同 E05-D071，加上 `docs/rust/install.md` 的 tag。
+- **E09-D082** epic 分支合併進 `main` 之後，在 `main` 打 `v2.2.0`，由 `release.yml` 發到 PyPI。Yi Te 於 2027-01-01 同意發佈。

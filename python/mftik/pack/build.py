@@ -1,4 +1,4 @@
-"""Build a three-layer Python strategy image and push it (PROTOCOL §8.1)."""
+"""Build a three-layer Python worker image and push it (PROTOCOL §8.1)."""
 
 from __future__ import annotations
 
@@ -37,6 +37,21 @@ from mftik.pack.registry import (
     split_repository,
 )
 
+STRATEGY = "strategy"
+MD_CONN = "md.conn"
+TD_ACCOUNT = "td.account"
+
+# What the MD and TD agents ask of a declared worker (PROTOCOL §13.1, §14.1). The checker in
+# tests/pack/check compares these with the pinned mftiko's artifact.WorkerContracts.
+_WORKER_CONTRACTS = {
+    MD_CONN: ("worker.v1", "mdctl.v1", "md.v1"),
+    TD_ACCOUNT: ("worker.v1", "tdctl.v1", "td.v1"),
+}
+KINDS = (STRATEGY, *_WORKER_CONTRACTS)
+
+# The module that runs a ``module:Class`` target. A kind that is not here takes a script only.
+_RUNNERS = {STRATEGY: "mftik.run", MD_CONN: "mftik.md.run"}
+
 _RESERVED = ("PYTHONPATH", "MFTIK_RELEASE", "PYTHONDONTWRITEBYTECODE")
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 
@@ -55,6 +70,7 @@ class Options:
     plain_http: bool
     python: str
     wheel: Path | None
+    kind: str = STRATEGY
 
 
 def parse_env(items: list[str]) -> dict[str, str]:
@@ -91,8 +107,10 @@ def manifest_env(version: str, user: dict[str, str]) -> dict[str, str]:
     return env
 
 
-def load_contracts() -> list[str]:
-    """``Hello.contracts``, from the native module rather than a second copy."""
+def load_contracts(kind: str = STRATEGY) -> list[str]:
+    """The manifest's contracts. A strategy's are ``Hello.contracts``, from the native module."""
+    if kind in _WORKER_CONTRACTS:
+        return list(_WORKER_CONTRACTS[kind])
     try:
         from mftik._mftik import session_contracts
     except ImportError as exc:
@@ -109,19 +127,25 @@ def config_bytes(
     env: dict[str, str],
     version: str,
     contracts: list[str],
+    kind: str = STRATEGY,
 ) -> bytes:
+    """The config blob. ``sdk`` is empty for an MD or TD worker, as ``mftiko-pack`` leaves it."""
     ordered = {key: env[key] for key in sorted(env)}
+    strategy = kind == STRATEGY
     return canonical_json(
         {
             "schema": "mftiko.worker.v1",
-            "kind": "strategy",
+            "kind": kind,
             "name": name,
             "runtime": "python",
             "os": "linux",
             "arch": "amd64",
             "entrypoint": entrypoint,
             "env": ordered,
-            "sdk": {"lang": "python", "version": version},
+            "sdk": {
+                "lang": "python" if strategy else "",
+                "version": version if strategy else "",
+            },
             "contracts": list(contracts),
         }
     )
@@ -129,6 +153,8 @@ def config_bytes(
 
 def build_image(options: Options) -> Image:
     """Pack ``options`` into an image. This does not push."""
+    if options.kind not in KINDS:
+        raise PackError(f"kind must be {', '.join(KINDS[:-1])}, or {KINDS[-1]}")
     pin = _pin(options.python)
     _check_name(options.name)
     if options.tag:
@@ -136,11 +162,11 @@ def build_image(options: Options) -> Image:
     split_repository(options.repository)
     if not options.directory.is_dir():
         raise PackError("strategy directory is not a directory")
-    require_module(options.directory, options.target)
+    entrypoint = worker_entrypoint(options.directory, options.kind, options.target)
     if options.requirements is not None and not options.requirements.is_file():
         raise PackError("requirements file is not a file")
     version = package_version()
-    contracts = load_contracts()
+    contracts = load_contracts(options.kind)
     minor = int(pin.python.split(".")[1])
     wheel_name, wheel_bytes = _sdk_wheel(options, version, pin.python)
     check_mftik_wheel(wheel_name, wheel_bytes, version, minor)
@@ -160,9 +186,9 @@ def build_image(options: Options) -> Image:
     app = merge_entries(strategy, compiled[2], replace=False)
     layers = [pack_entries(runtime), pack_entries(deps), pack_entries(app)]
     env = manifest_env(version, options.env)
-    entrypoint = ["python/bin/python3", "-m", "mftik.run", options.target]
     _check_launch(entrypoint, env)
-    return make_image(config_bytes(options.name, entrypoint, env, version, contracts), layers)
+    config = config_bytes(options.name, entrypoint, env, version, contracts, options.kind)
+    return make_image(config, layers)
 
 
 def push_image(image: Image, repository: str, tag: str, plain_http: bool) -> None:
@@ -177,6 +203,29 @@ def build_and_push(options: Options) -> str:
     image = build_image(options)
     push_image(image, options.repository, options.tag, options.plain_http)
     return image.digest
+
+
+def worker_entrypoint(directory: Path, kind: str, target: str) -> list[str]:
+    """``module:Class`` runs under the SDK's runner. ``path.py`` is a worker that runs itself."""
+    python = "python/bin/python3"
+    runner = _RUNNERS.get(kind)
+    if kind != STRATEGY and target.endswith(".py"):
+        return [python, f"app/{require_script(directory, target)}"]
+    if runner is None:
+        raise PackError(f"a {kind} target is a .py file in the directory, got {target!r}")
+    require_module(directory, target)
+    return [python, "-m", runner, target]
+
+
+def require_script(directory: Path, target: str) -> str:
+    """A ``.py`` file inside ``directory``, as the path relative to it."""
+    parts = target.split("/")
+    if any(part in ("", ".", "..") for part in parts) or "\\" in target:
+        raise PackError(f"target {target!r} is not a path inside the directory")
+    path = directory.joinpath(*parts)
+    if path.is_symlink() or not path.is_file():
+        raise PackError(f"target {target!r} is not a file in the directory")
+    return target
 
 
 def require_module(directory: Path, spec: str) -> None:

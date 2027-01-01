@@ -13,9 +13,11 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 mftik-core = { path = "../mftik-core" }
+mftik-md = { path = "../mftik-md" }
 mftik-proto = { path = "../mftik-proto" }
 mftik-rt = { path = "../mftik-rt" }
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
+tokio = { version = "1.54.1", features = ["macros", "sync"] }
 
 [build-dependencies]
 heck = "0.5"

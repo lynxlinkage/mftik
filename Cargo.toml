@@ -6,12 +6,15 @@ members = [
     "crates/mftik-py",
     "crates/mftik-rt",
     "crates/mftik-testkit",
+    "crates/mftik-md",
     "examples/conform",
     "examples/rust/md_watch",
+    "examples/rust/md_conform",
+    "examples/rust/mexc_md",
 ]
 
 [workspace.package]
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 rust-version = "1.99.1"
 publish = false

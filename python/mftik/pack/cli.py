@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Never
 
-from mftik.pack.build import Options, build_and_push, build_image, parse_env
+from mftik.pack.build import KINDS, STRATEGY, Options, build_and_push, build_image, parse_env
 from mftik.pack.error import PackError
 from mftik.pack.pins import DEFAULT_PYTHON
 
@@ -26,6 +26,7 @@ def execute(argv: list[str] | None = None) -> str:
     not open a connection to that registry.
     """
     parser = _Parser(prog="mftik.pack")
+    parser.add_argument("-kind", default=STRATEGY, choices=KINDS)
     parser.add_argument("-dir", dest="directory", required=True)
     parser.add_argument("-requirements", default="")
     parser.add_argument("-target", required=True)
@@ -49,6 +50,7 @@ def execute(argv: list[str] | None = None) -> str:
         plain_http=bool(args.plain_http),
         python=args.python,
         wheel=Path(args.wheel) if args.wheel else None,
+        kind=args.kind,
     )
     if args.no_push:
         return build_image(options).digest

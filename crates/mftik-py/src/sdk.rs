@@ -37,7 +37,7 @@ del _mftik_reject_bool
 del _mftik_enum
 "#;
 
-fn enum_arg(obj: &Bound<'_, PyAny>) -> PyResult<i32> {
+pub(crate) fn enum_arg(obj: &Bound<'_, PyAny>) -> PyResult<i32> {
     if obj.is_instance_of::<PyBool>() {
         return Err(PyTypeError::new_err("bool is not an enum value"));
     }
@@ -705,7 +705,7 @@ impl PyInfo {
     }
 
     #[getter]
-    fn ticker(&self, py: Python<'_>) -> PyResult<Py<PyUniversalTicker>> {
+    pub(crate) fn ticker(&self, py: Python<'_>) -> PyResult<Py<PyUniversalTicker>> {
         Py::new(py, self.ticker.clone())
     }
 
@@ -788,7 +788,7 @@ impl PyInfo {
         )
     }
 
-    fn as_symbol(&self) -> PyResult<symbol::Info> {
+    pub(crate) fn as_symbol(&self) -> PyResult<symbol::Info> {
         let ticker = UniversalTicker::parse(&self.ticker.canonical())
             .map_err(|err| PyValueError::new_err(err.to_string()))?;
         Ok(symbol::Info {

@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Package versions agree
         run: scripts/release-check versions
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
         with:
           components: rustfmt, clippy
       - name: Install Python headers
@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           python-version: "3.11"
@@ -88,6 +88,7 @@ jobs:
             exit 1
           fi
           unzip -l dist/*.whl | grep -q 'mftik/md/v1.pyi'
+          unzip -l dist/*.whl | grep -q 'mftik/md/run.py'
           unzip -l dist/*.whl | grep -q 'mftik/td/v1.pyi'
           unzip -l dist/*.whl | grep -q 'mftik/common/v1.pyi'
           uv export --frozen --only-dev --no-emit-project --no-hashes -o /tmp/mftik-dev.txt
@@ -111,6 +112,9 @@ jobs:
           test -n "$MFTIK_NATS_SERVER"
           test -x /tmp/mftik-smoke/bin/python
           MFTIK_PYTHON=/tmp/mftik-smoke/bin/python cargo test -p mftik-py --test session --test context --test reads --test hooks -- --ignored --test-threads=1
+      # The rust job runs the same tests on the Rust source.
+      - name: Python MD source e2e
+        run: MFTIK_PYTHON=/tmp/mftik-smoke/bin/python cargo test -p mftik-md --test worker
 
   # E04-D063, E06-D019: the two release wheels. Same matrix as release.yml.
   # No sdist. The Linux wheel is pinned to ubuntu-22.04, not ubuntu-latest:
@@ -152,7 +156,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.x"
@@ -173,13 +177,48 @@ jobs:
           path: report.json
           if-no-files-found: warn
 
+  # E09-D005, E09-D007: the Rust standard MD worker (examples/rust/md_conform,
+  # a made-up market) against the same tool's MD plane. No venue and no network.
+  # A skipped check fails the job too. mexc_md is only compiled and unit tested,
+  # in the rust job.
+  mftiko-conformance-md:
+    name: mftiko-conformance-md
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: false
+      - name: Install mftiko-conformance from the pinned mftiko commit
+        run: |
+          GOBIN="$RUNNER_TEMP/conformance-bin" bash scripts/install-mftiko-conformance
+          echo "$RUNNER_TEMP/conformance-bin" >> "$GITHUB_PATH"
+      - name: Build the conform source
+        run: cargo build --release -p mftik-md-conform
+      - name: Run mftiko-conformance -plane md
+        run: |
+          mftiko-conformance -plane md -json report-md.json \
+            -feeds trade.BinanceUM_Perp_BTCUSDT,orderbook_delta.BinanceUM_Perp_BTCUSDT,bestquote.BinanceUM_Perp_BTCUSDT,orderbook_delta.Okx_Spot_ETHUSDT \
+            -disrupt 'kill -USR1 $WORKER_PID' \
+            -- target/release/md_conform
+          scripts/check-conformance-report report-md.json 19
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mftiko-conformance-md-report
+          path: report-md.json
+          if-no-files-found: warn
+
   # E05-D011: one abi3 wheel, installed by the three Python conformance jobs.
   python-conform-wheel:
     name: python-conform-wheel
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           python-version: "3.11"
@@ -239,23 +278,34 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/examples/python
         run: mftiko-conformance -json report.json -- /tmp/mftik-conform/bin/python -m mftik.run conform:Conform
+      # E09-06: the same checks as mftiko-conformance-md, on the Python source.
+      - name: Run mftiko-conformance -plane md
+        run: |
+          mftiko-conformance -plane md -json report-md.json \
+            -feeds trade.BinanceUM_Perp_BTCUSDT,orderbook_delta.BinanceUM_Perp_BTCUSDT,bestquote.BinanceUM_Perp_BTCUSDT,orderbook_delta.Okx_Spot_ETHUSDT \
+            -disrupt 'kill -USR1 $WORKER_PID' \
+            -env "PYTHONPATH=$GITHUB_WORKSPACE/examples/python/md_conform" \
+            -- /tmp/mftik-conform/bin/python -m mftik.md.run md_conform:MdConform
+          python3 scripts/check-conformance-report report-md.json 19
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mftiko-conformance-python-${{ matrix.python }}
-          path: report.json
+          path: |
+            report.json
+            report-md.json
           if-no-files-found: warn
 
-  # E04-D076: pack one strategy into a local registry:2, check it with the
+  # E04-D076, E09-03: pack one worker of each kind into a local registry:2, check it with the
   # pinned mftiko artifact package, and run the unpacked rootfs. The checkout
-  # is dd73a2d421ca. This job does not push anywhere but 127.0.0.1.
+  # is MFTIKO_COMMIT in pack_e2e.py. This job does not push anywhere but 127.0.0.1.
   pack:
     name: pack
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           python-version: "3.11"
@@ -287,7 +337,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           python-version: "3.11"
@@ -315,7 +365,8 @@ jobs:
 
   # E05-D021–E05-D025: pack examples/python/conform once per interpreter, unpack
   # with the pinned mftiko artifact client, and run mftiko-conformance in that
-  # rootfs. The pack job is unchanged. The wheel is python-conform-wheel's
+  # rootfs. Then the same with examples/python/md_conform as an md.conn worker
+  # (E09-06). The pack job is unchanged. The wheel is python-conform-wheel's
   # mftik-abi3-wheel artifact; this job does not build one.
   conformance-rootfs:
     name: conformance-rootfs (${{ matrix.python }})
@@ -347,13 +398,16 @@ jobs:
           MFTIK_WHEEL_DIR: dist
           MFTIK_CONFORMANCE: ${{ runner.temp }}/conformance-bin/mftiko-conformance
           MFTIK_REPORT: ${{ github.workspace }}/report-rootfs.json
+          MFTIK_REPORT_MD: ${{ github.workspace }}/report-rootfs-md.json
         run: python3 tests/python/conformance_rootfs.py
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mftiko-conformance-rootfs-${{ matrix.python }}
-          path: report-rootfs.json
+          path: |
+            report-rootfs.json
+            report-rootfs-md.json
           if-no-files-found: warn
 
   # E08-D001, E08-D002, E08-D005 (#479): examples/conform packed with the
@@ -369,7 +423,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Runner has glibc 2.35
         run: test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.35"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
@@ -410,7 +464,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           python-version: "3.11"

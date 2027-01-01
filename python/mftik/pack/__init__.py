@@ -1,4 +1,4 @@
-"""``python -m mftik.pack`` builds a PROTOCOL §8 strategy image (E04-D071)."""
+"""``python -m mftik.pack`` builds a PROTOCOL §8 worker image (E04-D071, E09-D031)."""
 
 from __future__ import annotations
 
