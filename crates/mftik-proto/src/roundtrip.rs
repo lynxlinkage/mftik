@@ -229,6 +229,7 @@ fn stsctl_init_payload_round_trip() {
         feeds: vec![FeedDecl {
             feed: "f1".into(),
             md_instance: "md".into(),
+            source: "sbe".into(),
         }],
         accounts: vec![AccountDecl {
             name: "a".into(),

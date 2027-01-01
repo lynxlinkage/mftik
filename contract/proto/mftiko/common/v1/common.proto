@@ -11,7 +11,7 @@ message WorkerRef {
 }
 
 // agent 推給 worker 的指令版本，以 (epoch, seq) 的字典序比較。
-// epoch 是持久化的計數器，不是 etcd revision，所以換 cluster 之後仍然單調。
+// epoch 是持久化的計數器，不是 store 的 revision。
 message Version {
   int64 epoch = 1;
   uint64 seq = 2;

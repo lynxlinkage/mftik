@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-MFTIKO_COMMIT = "868982d72ca2ff7eb8dcc875c172d3de7d38f813"
+MFTIKO_COMMIT = "07d7d19e6a56f6dc871561c1c499bb2388c63d3e"
 MFTIKO_URL = "https://github.com/BullionBear/mftiko.git"
 CONTRACTS = ["worker.v1", "stsctl.v1", "md.v1", "td.v1"]
 

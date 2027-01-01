@@ -41,7 +41,7 @@ The platform checks the manifest before it starts the process. A contract the pl
 
 ## Deploy a session
 
-A session is created through the mftiko API, usually with the `mftiko` CLI (v0.3.0 or later). The CLI talks only to the API. It needs a context and a token; see mftiko's `docs/cli.md`.
+A session is created through the mftiko API, usually with the `mftiko` CLI (v0.3.0 or later). The CLI talks only to the API. It needs a context and a login: `mftiko login` asks for the username and password of the console, and CI sets `MFTIKO_TOKEN` instead. A CLI older than v0.10.0 takes only a token. See mftiko's `docs/cli.md`.
 
 1. Pack and push. The repository is the full image path. Its prefix has to be on the API's allowed list of registry prefixes, or `session create` fails with `/strategy/repository is not allowed`. The STS agent pulls with the platform's registry credentials, so the image has to be readable with them.
 

@@ -18,6 +18,7 @@ message InitPayload {
   string rest_url = 7;
   string stream_url = 8; // 私有 websocket
   bool simulated = 9; // 交易所的模擬交易模式是旗標而不是另一個 host 時（OKX）
+  bytes params = 10; // 帳號的 worker.params，JSON 物件（E24-D023）。內建的 worker 與沒有宣告的都是空的
 }
 
 message Credentials {
