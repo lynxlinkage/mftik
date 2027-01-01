@@ -678,3 +678,7 @@ E09-07 新增 `docs/python/md.md` 與 `docs/rust/md.md`。
 - **E09-D073** TD 只有一小節：沒有 library，打包用 `-kind td.account`，照 PROTOCOL §14 手寫，用 `mftiko-conformance -plane td` 檢查。
 
 `examples/python/md_conform/session.yaml` 讓 `md_watch` 收合成行情，平台上不需要真的交易所就能把整條路走一次。裡面的 image 還沒推，`ref` 先寫 `v2.2.0`。
+
+## 決定（2027-01-01，E09-D074）
+
+- **E09-D074** CI 的 Rust 改由 `.github/actions/rust`（`scripts/install-rust-toolchain`）安裝，只裝 `rust-toolchain.toml` 釘的版本，不再用 `dtolnay/rust-toolchain@stable`。原本那個 action 裝的是最新的 stable，repo 裡用不到；釘住的版本是第一個 `cargo` 指令時由 rustup 自動裝的。PR #508 的 wheel job 遇到機器上有裝到一半的 1.99.1，自動安裝報 `detected conflict: 'bin/cargo-clippy'` 就失敗了。現在安裝是獨立的一步：失敗就移除該版本再裝，最多四次，並確認 `rustc`、`cargo`、`rustfmt`、`clippy` 都能執行。`release.yml` 的 wheel 用同一個 action，macOS 也是。

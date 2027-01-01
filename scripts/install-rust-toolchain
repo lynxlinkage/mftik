@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Install the toolchain that rust-toolchain.toml pins, and check that it runs (E09-D074).
+#
+# For CI. Without this, rustup installs it on the first cargo call, and an install
+# that was cut short before that fails every later one: "detected conflict:
+# 'bin/cargo-clippy'". Here a failed install is removed, files included, and tried again.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+if [[ -z "$channel" ]]; then
+  echo "no channel in rust-toolchain.toml" >&2
+  exit 1
+fi
+# Every rustup and cargo command below would otherwise start an install of its own.
+export RUSTUP_AUTO_INSTALL=0
+rustup --version
+
+tries=4
+for ((try = 1; try <= tries; try++)); do
+  # With no name, rustup takes the channel, the profile, and the components from the file.
+  if rustup toolchain install --no-self-update &&
+    rustc --version && cargo --version && cargo fmt --version && cargo clippy --version; then
+    exit 0
+  fi
+  echo "rust $channel: install $try of $tries failed" >&2
+  if ((try < tries)); then
+    rustup toolchain uninstall "$channel" || true
+    rm -rf "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$channel"-*
+    sleep "$((try * 5))"
+  fi
+done
+exit 1
