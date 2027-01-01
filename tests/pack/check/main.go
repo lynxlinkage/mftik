@@ -1,4 +1,4 @@
-// Command mftik-pack-check pulls one strategy image with mftiko's artifact
+// Command mftik-pack-check pulls one worker image with mftiko's artifact
 // package, unpacks it, and prints a JSON report. It is copied into a pinned
 // mftiko checkout so it can import internal/platform/artifact (E04-D076).
 package main
@@ -30,12 +30,22 @@ func run() error {
 	repository := fs.String("repository", "", "repository without the host")
 	digest := fs.String("digest", "", "image manifest digest")
 	data := fs.String("data", "", "artifact data directory")
+	kind := fs.String("kind", artifact.KindStrategy, "strategy, md.conn, or td.account")
 	layers := fs.Int("layers", 3, "layers the image must have")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		return err
 	}
 	if *registry == "" || *repository == "" || *digest == "" || *data == "" || fs.NArg() != 0 {
 		return errors.New("registry, repository, digest, and data are required")
+	}
+
+	// A strategy's list is the STS agent's. For the other two it is what mftiko's own packer writes.
+	contracts := []string{"worker.v1", "stsctl.v1", "md.v1", "td.v1"}
+	if *kind != artifact.KindStrategy {
+		var ok bool
+		if contracts, ok = artifact.WorkerContracts(*kind); !ok {
+			return fmt.Errorf("kind %q", *kind)
+		}
 	}
 
 	client, err := artifact.Open(artifact.Registry{
@@ -48,10 +58,10 @@ func run() error {
 	fetched, err := client.Pull(context.Background(), artifact.Request{
 		Repository: *repository,
 		Digest:     *digest,
-		Kind:       artifact.KindStrategy,
+		Kind:       *kind,
 		OS:         "linux",
 		Arch:       "amd64",
-		Contracts:  []string{"worker.v1", "stsctl.v1", "md.v1", "td.v1"},
+		Contracts:  contracts,
 		MaxBytes:   artifact.DefaultMaxBytes,
 	})
 	if err != nil {

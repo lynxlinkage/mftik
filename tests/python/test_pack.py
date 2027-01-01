@@ -30,7 +30,15 @@ from mftik.pack.archive import (
     tag_compatible,
     wheel_entries,
 )
-from mftik.pack.build import config_bytes, manifest_env, parse_env, require_module
+from mftik.pack.build import (
+    KINDS,
+    config_bytes,
+    load_contracts,
+    manifest_env,
+    parse_env,
+    require_module,
+    worker_entrypoint,
+)
 from mftik.pack.cli import execute
 from mftik.pack.error import PackError
 from mftik.pack.fetch import (
@@ -330,6 +338,64 @@ class ManifestTests(unittest.TestCase):
             session_contracts(),
             ["worker.v1", "stsctl.v1", "md.v1", "td.v1"],
         )
+
+
+class KindTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "venue").mkdir()
+        (self.root / "venue" / "main.py").write_text("", encoding="utf-8")
+        (self.root / "worker.py").write_text("class Hello:\n    pass\n", encoding="utf-8")
+
+    def test_the_config_of_each_kind(self):
+        for kind in KINDS:
+            with self.subTest(kind=kind):
+                config = json.loads(
+                    config_bytes("w", ["x"], {}, "2.2.0", load_contracts(kind), kind)
+                )
+                self.assertEqual(config["kind"], kind)
+                strategy = kind == "strategy"
+                self.assertEqual(
+                    config["sdk"],
+                    {"lang": "python", "version": "2.2.0"}
+                    if strategy
+                    else {"lang": "", "version": ""},
+                )
+        self.assertEqual(load_contracts("md.conn"), ["worker.v1", "mdctl.v1", "md.v1"])
+        self.assertEqual(load_contracts("td.account"), ["worker.v1", "tdctl.v1", "td.v1"])
+        self.assertEqual(load_contracts(), session_contracts())
+
+    def test_a_worker_file_runs_itself(self):
+        for kind in ("md.conn", "td.account"):
+            for target in ("worker.py", "venue/main.py"):
+                self.assertEqual(
+                    worker_entrypoint(self.root, kind, target),
+                    ["python/bin/python3", f"app/{target}"],
+                )
+
+    def test_a_target_the_kind_cannot_run(self):
+        outside = self.root.parent / "outside.py"
+        for kind, target in (
+            ("strategy", "worker.py"),
+            ("td.account", "worker:Hello"),
+            ("md.conn", "missing.py"),
+            ("md.conn", "venue/../worker.py"),
+            ("md.conn", "./worker.py"),
+            ("md.conn", str(outside)),
+            ("md.conn", ".py"),
+        ):
+            with self.subTest(kind=kind, target=target), self.assertRaises(PackError):
+                worker_entrypoint(self.root, kind, target)
+        (self.root / "link.py").symlink_to("worker.py")
+        with self.assertRaises(PackError):
+            worker_entrypoint(self.root, "md.conn", "link.py")
+
+    def test_an_unknown_kind_is_one_line(self):
+        with self.assertRaises(PackError) as caught:
+            execute(["-kind", "md", "-dir", ".", "-target", "x.py", "-name", "x", "-repo", "h/r"])
+        self.assertIn("-kind", str(caught.exception))
 
 
 class FetchTests(unittest.TestCase):
